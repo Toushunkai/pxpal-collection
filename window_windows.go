@@ -1,0 +1,130 @@
+//go:build windows
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
+)
+
+var (
+	user32DLL         = syscall.NewLazyDLL("user32.dll")
+	procGetWindowRect = user32DLL.NewProc("GetWindowRect")
+	procIsIconic      = user32DLL.NewProc("IsIconic")
+	procIsZoomed      = user32DLL.NewProc("IsZoomed")
+)
+
+type winRect struct {
+	Left, Top, Right, Bottom int32
+}
+
+// normalWindowSize 返回窗口处于普通（非最小化/非最大化）状态时的大小。
+func normalWindowSize(hwnd uintptr) (int, int, bool) {
+	if hwnd == 0 {
+		return 0, 0, false
+	}
+	if r, _, _ := procIsIconic.Call(hwnd); r != 0 {
+		return 0, 0, false
+	}
+	if r, _, _ := procIsZoomed.Call(hwnd); r != 0 {
+		return 0, 0, false
+	}
+	var rect winRect
+	if r, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); r == 0 {
+		return 0, 0, false
+	}
+	w := int(rect.Right - rect.Left)
+	h := int(rect.Bottom - rect.Top)
+	if w < minWindowWidth || h < minWindowHeight || w > 10000 || h > 10000 {
+		return 0, 0, false
+	}
+	return w, h, true
+}
+
+// showAppWindow 用一个内嵌 WebView2 的原生程序窗口打开本地页面；
+// 窗口被用户关闭后返回 true。若系统缺少 WebView2 运行时或初始化失败则返回 false，
+// 由调用方回退到系统浏览器打开。
+func showAppWindow(pageURL, dataPath string) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			ok = false
+		}
+	}()
+	// 先检查 WebView2 运行时是否已安装，避免缺少运行时时留下空白窗口
+	if ver, err := webviewloader.GetInstalledVersion(); err != nil || strings.TrimSpace(ver) == "" {
+		return false
+	}
+	runtime.LockOSThread()
+	width, height := loadWindowSize(dataPath)
+	w := webview2.NewWithOptions(webview2.WebViewOptions{
+		Debug:     false,
+		AutoFocus: true,
+		DataPath:  webviewDataDir(dataPath),
+		WindowOptions: webview2.WindowOptions{
+			Title:  "PxPal 收藏",
+			Width:  uint(width),
+			Height: uint(height),
+			IconId: 1,
+			Center: true,
+		},
+	})
+	if w == nil {
+		return false
+	}
+	defer w.Destroy()
+
+	// 轮询记录用户调整后的普通窗口大小；最小化/最大化时保持上一次普通大小。
+	hwnd := uintptr(w.Window())
+	var mu sync.Mutex
+	lastW, lastH := width, height
+	stopPoll := make(chan struct{})
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		ticker := time.NewTicker(150 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopPoll:
+				return
+			case <-ticker.C:
+				if ww, hh, ok := normalWindowSize(hwnd); ok {
+					mu.Lock()
+					lastW, lastH = ww, hh
+					mu.Unlock()
+				}
+			}
+		}
+	}()
+
+	w.Navigate(pageURL)
+	w.Run()
+	close(stopPoll)
+	<-pollDone
+	mu.Lock()
+	saveW, saveH := lastW, lastH
+	mu.Unlock()
+	_ = saveWindowSize(dataPath, saveW, saveH)
+	return true
+}
+
+func webviewDataDir(dataPath string) string {
+	if cfg, err := os.UserConfigDir(); err == nil {
+		dir := filepath.Join(cfg, "PxPalCollection", "webview2")
+		if os.MkdirAll(dir, 0o755) == nil {
+			return dir
+		}
+	}
+	dir := filepath.Join(filepath.Dir(dataPath), "pxpal-webview2")
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
+}

@@ -1,0 +1,348 @@
+{
+  "platforms": [
+    {
+      "value": "PS5",
+      "label": "PS5"
+    },
+    {
+      "value": "PS4",
+      "label": "PS4"
+    },
+    {
+      "value": "PS3",
+      "label": "PS3"
+    },
+    {
+      "value": "PS_VITA",
+      "label": "PS Vita"
+    },
+    {
+      "value": "PSP",
+      "label": "PSP"
+    },
+    {
+      "value": "PS2",
+      "label": "PS2"
+    },
+    {
+      "value": "PS1",
+      "label": "PlayStation"
+    },
+    {
+      "value": "PS_VR",
+      "label": "PS VR"
+    },
+    {
+      "value": "PS_VR2",
+      "label": "PS VR2"
+    },
+    {
+      "value": "NINTENDO_SWITCH_2",
+      "label": "Nintendo Switch 2"
+    },
+    {
+      "value": "NINTENDO_SWITCH",
+      "label": "Nintendo Switch"
+    },
+    {
+      "value": "XBOX_SERIES",
+      "label": "Xbox Series X|S"
+    },
+    {
+      "value": "XBOX_ONE",
+      "label": "Xbox One"
+    },
+    {
+      "value": "XBOX_360",
+      "label": "Xbox 360"
+    },
+    {
+      "value": "XBOX",
+      "label": "Xbox"
+    }
+  ],
+  "completeness": [
+    {
+      "value": "CIB",
+      "label": "盒内齐全"
+    },
+    {
+      "value": "INCOMPLETE",
+      "label": "未完成"
+    },
+    {
+      "value": "LOOSE",
+      "label": "裸盘"
+    },
+    {
+      "value": "SEALED",
+      "label": "密封"
+    }
+  ],
+  "conditions": [
+    {
+      "value": "BRAND_NEW",
+      "label": "全新"
+    },
+    {
+      "value": "MINT",
+      "label": "完美"
+    },
+    {
+      "value": "GOOD",
+      "label": "良好"
+    },
+    {
+      "value": "ACCEPTABLE",
+      "label": "尚可"
+    },
+    {
+      "value": "POOR",
+      "label": "较差"
+    },
+    {
+      "value": "MISSING",
+      "label": "缺失"
+    },
+    {
+      "value": "NA",
+      "label": "不适用"
+    }
+  ],
+  "canAddMore": true,
+  "acquisitionStates": [
+    {
+      "value": "NEW",
+      "label": "新"
+    },
+    {
+      "value": "USED",
+      "label": "二手"
+    }
+  ],
+  "acquisitionMethods": [
+    {
+      "value": "PURCHASE",
+      "label": "购买"
+    },
+    {
+      "value": "GIFT",
+      "label": "赠送"
+    },
+    {
+      "value": "TRADE",
+      "label": "交易"
+    }
+  ],
+  "regions": [
+    {
+      "value": "PAL",
+      "flag": "🇪🇺",
+      "label": "欧洲"
+    },
+    {
+      "value": "NTSC_U",
+      "flag": "🇺🇸",
+      "label": "北美"
+    },
+    {
+      "value": "NTSC_J",
+      "flag": "🇯🇵",
+      "label": "日本"
+    },
+    {
+      "value": "NTSC_C",
+      "flag": "🇨🇳",
+      "label": "中国"
+    },
+    {
+      "value": "AUSTRALIA",
+      "flag": "🇦🇺",
+      "label": "澳大利亚"
+    },
+    {
+      "value": "BRAZIL",
+      "flag": "🇧🇷",
+      "label": "巴西"
+    },
+    {
+      "value": "ASIA",
+      "flag": "🌏",
+      "label": "亚洲"
+    },
+    {
+      "value": "KOREA",
+      "flag": "🇰🇷",
+      "label": "韩国"
+    },
+    {
+      "value": "HONG_KONG",
+      "flag": "🇭🇰",
+      "label": "香港"
+    },
+    {
+      "value": "TAIWAN",
+      "flag": "🇹🇼",
+      "label": "台湾"
+    },
+    {
+      "value": "OTHER",
+      "flag": "🌍",
+      "label": "其他"
+    }
+  ],
+  "currencies": [
+    "CNY",
+    "USD",
+    "JPY",
+    "EUR",
+    "GBP",
+    "HKD",
+    "TWD",
+    "KRW",
+    "SGD",
+    "AUD",
+    "CAD",
+    "CHF",
+    "THB",
+    "MYR",
+    "PHP",
+    "IDR",
+    "INR",
+    "RUB",
+    "BRL",
+    "MXN",
+    "SEK",
+    "NOK",
+    "DKK",
+    "NZD"
+  ],
+  "diskCount": 106,
+  "bonusItems": [
+    {
+      "value": "SOUNDTRACK",
+      "label": "原声 CD"
+    },
+    {
+      "value": "ARTBOOK",
+      "label": "画册 / 设定集"
+    },
+    {
+      "value": "REVERSIBLE_COVER",
+      "label": "双面封面"
+    },
+    {
+      "value": "DLC_CODE",
+      "label": "DLC 兑换码"
+    },
+    {
+      "value": "POSTER",
+      "label": "海报"
+    },
+    {
+      "value": "POSTCARD",
+      "label": "明信片 / 特典卡"
+    },
+    {
+      "value": "STICKER",
+      "label": "贴纸"
+    },
+    {
+      "value": "ACRYLIC_STAND",
+      "label": "亚克力立牌"
+    },
+    {
+      "value": "KEYCHAIN",
+      "label": "挂件 / 钥匙扣"
+    },
+    {
+      "value": "BADGE",
+      "label": "徽章 / 吧唧"
+    },
+    {
+      "value": "OTHER",
+      "label": "其他"
+    }
+  ],
+  "editions": [
+    {
+      "value": "STANDARD",
+      "label": "标准版"
+    },
+    {
+      "value": "DELUXE",
+      "label": "豪华版"
+    },
+    {
+      "value": "ULTIMATE",
+      "label": "终极版"
+    },
+    {
+      "value": "COLLECTORS",
+      "label": "典藏版"
+    },
+    {
+      "value": "LIMITED",
+      "label": "限量版"
+    },
+    {
+      "value": "GOTY",
+      "label": "年度游戏"
+    },
+    {
+      "value": "COMPLETE",
+      "label": "完全版"
+    },
+    {
+      "value": "SPECIAL",
+      "label": "特别版"
+    },
+    {
+      "value": "DAY_ONE",
+      "label": "首发版"
+    },
+    {
+      "value": "STEELBOOK",
+      "label": "铁盒版"
+    },
+    {
+      "value": "OTHER",
+      "label": "其他"
+    }
+  ],
+  "ownershipTypes": [
+    {
+      "value": "OWNED",
+      "label": "拥有"
+    },
+    {
+      "value": "SHARED",
+      "label": "已分享"
+    },
+    {
+      "value": "SUBSCRIPTION",
+      "label": "订阅"
+    },
+    {
+      "value": "BORROWED",
+      "label": "已借出"
+    },
+    {
+      "value": "RENTED",
+      "label": "已租借"
+    },
+    {
+      "value": "UNLICENSED",
+      "label": "未授权"
+    },
+    {
+      "value": "FORMERLY_OWNED",
+      "label": "曾经拥有"
+    },
+    {
+      "value": "OTHER",
+      "label": "其他"
+    }
+  ],
+  "localCurrency": "CNY"
+}

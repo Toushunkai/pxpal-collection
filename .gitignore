@@ -1,0 +1,9 @@
+.build/
+pxpal-data.json
+pxpal-config.json
+pxpal-window.json
+avatar.png
+backups/
+*.tmp
+node_modules/
+node_modules.orig/

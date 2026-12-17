@@ -1,0 +1,816 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Record 是一条游戏盘记录，字段对齐 PxPal 实体盘的收藏信息。
+// 其中 gameId / gameName / gameIconUrl / platform / purchasePrice 是新增到 PxPal 的必需字段，
+// 其余字段与 PxPal 网页端“添加实体盘”表单一致，用于补全本地详情与同步到 PxPal。
+type Record struct {
+	ID                   string   `json:"id,omitempty"`
+	GameID               string   `json:"gameId"`
+	GameName             string   `json:"gameName"`
+	GameIconURL          string   `json:"gameIconUrl,omitempty"`
+	CustomName           string   `json:"customName,omitempty"`
+	Platform             string   `json:"platform"`
+	GameEdition          string   `json:"gameEdition,omitempty"`
+	OwnershipType        string   `json:"ownershipType,omitempty"`
+	AcquisitionState     string   `json:"acquisitionState,omitempty"`
+	Completeness         string   `json:"completeness,omitempty"`
+	Region               string   `json:"region,omitempty"`
+	DiscCondition        string   `json:"discCondition,omitempty"`
+	BoxCondition         string   `json:"boxCondition,omitempty"`
+	ManualCondition      string   `json:"manualCondition,omitempty"`
+	AcquisitionMethod    string   `json:"acquisitionMethod,omitempty"`
+	AcquisitionSource    string   `json:"acquisitionSource,omitempty"`
+	AcquisitionDate      string   `json:"acquisitionDate,omitempty"`
+	PriceCurrency        string   `json:"priceCurrency,omitempty"`
+	PurchasePrice        string   `json:"purchasePrice"`
+	LocalizedPrice       string   `json:"localizedPrice,omitempty"`
+	AdditionalCosts      string   `json:"additionalCosts,omitempty"`
+	IsSold               bool     `json:"isSold"`
+	SoldDate             string   `json:"soldDate,omitempty"`
+	SoldPrice            string   `json:"soldPrice,omitempty"`
+	SoldSelectedCurrency string   `json:"soldSelectedCurrency,omitempty"`
+	SoldLocalizedPrice   string   `json:"soldLocalizedPrice,omitempty"`
+	SoldTo               string   `json:"soldTo,omitempty"`
+	SoldNotes            string   `json:"soldNotes,omitempty"`
+	IsLentOut            bool     `json:"isLentOut"`
+	LentToName           string   `json:"lentToName,omitempty"`
+	LentDate             string   `json:"lentDate,omitempty"`
+	BonusItems           []string `json:"bonusItems"`
+	BonusNotes           string   `json:"bonusNotes,omitempty"`
+	CollectorNotes       string   `json:"collectorNotes,omitempty"`
+	AcquisitionNotes     string   `json:"acquisitionNotes,omitempty"`
+	LocationNotes        string   `json:"locationNotes,omitempty"`
+}
+
+// RecordView 在 Record 基础上附带展示用封面地址（优先使用内置缓存封面）。
+type RecordView struct {
+	Record
+	Cover string `json:"cover"`
+}
+
+type dataFile struct {
+	Format    string   `json:"format"`
+	Version   int      `json:"version"`
+	UpdatedAt string   `json:"updatedAt"`
+	Records   []Record `json:"records"`
+}
+
+// ValidationError 表示输入数据有问题（对外的 400 错误）。
+type ValidationError struct{ Msg string }
+
+func (e *ValidationError) Error() string { return e.Msg }
+
+func verr(format string, args ...any) error {
+	return &ValidationError{Msg: fmt.Sprintf(format, args...)}
+}
+
+var priceRe = regexp.MustCompile(`^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$`)
+
+var errNotFound = errors.New("记录不存在")
+
+const localCurrencyFallback = "CNY"
+
+// ---------- 可选值默认（与 PxPal 网页端新增表单默认值一致） ----------
+
+var enumDefaults = map[string]string{
+	"gameEdition":       "STANDARD",
+	"ownershipType":     "OWNED",
+	"acquisitionState":  "USED",
+	"completeness":      "CIB",
+	"region":            "HONG_KONG",
+	"discCondition":     "MINT",
+	"boxCondition":      "MINT",
+	"manualCondition":   "NA",
+	"acquisitionMethod": "PURCHASE",
+}
+
+// ---------- meta 标签（用于 CSV 与前端服务） ----------
+
+var (
+	metaLabelsMu sync.RWMutex
+	metaLabels   = map[string]map[string]string{}
+	metaLocalCur = localCurrencyFallback
+)
+
+func localCurrency() string {
+	metaLabelsMu.RLock()
+	defer metaLabelsMu.RUnlock()
+	if metaLocalCur != "" {
+		return metaLocalCur
+	}
+	return localCurrencyFallback
+}
+
+// setMetaLabels 解析 PxPal meta JSON（平台、地区、版本、成色、币种等可选值及中文标签）。
+func setMetaLabels(raw []byte) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	labels := map[string]map[string]string{}
+	for key, val := range m {
+		list, ok := val.([]any)
+		if !ok {
+			continue
+		}
+		group := map[string]string{}
+		for _, item := range list {
+			im, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			value, _ := valueToString(im["value"])
+			label, _ := valueToString(im["label"])
+			if value == "" {
+				continue
+			}
+			if _, hasFlag := im["flag"]; hasFlag {
+				flag, _ := valueToString(im["flag"])
+				if flag != "" {
+					label = flag + " " + label
+				}
+			}
+			group[value] = label
+		}
+		if len(group) > 0 {
+			labels[key] = group
+		}
+	}
+	metaLabelsMu.Lock()
+	metaLabels = labels
+	if s, ok := m["localCurrency"].(string); ok && strings.TrimSpace(s) != "" {
+		metaLocalCur = strings.TrimSpace(s)
+	}
+	metaLabelsMu.Unlock()
+}
+
+func labelOf(group, value string) string {
+	metaLabelsMu.RLock()
+	defer metaLabelsMu.RUnlock()
+	if g, ok := metaLabels[group]; ok {
+		if l, ok := g[value]; ok && l != "" {
+			return l
+		}
+	}
+	return value
+}
+
+// ---------- 字段提取与校验 ----------
+
+func valueToString(v any) (string, bool) {
+	switch t := v.(type) {
+	case string:
+		return t, true
+	case json.Number:
+		return t.String(), true
+	case float64:
+		return fmt.Sprintf("%v", t), true
+	case bool:
+		return "", false
+	default:
+		return "", false
+	}
+}
+
+func pickString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		if s, ok := valueToString(v); ok {
+			s = strings.TrimSpace(s)
+			if s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func pickBool(m map[string]any, keys ...string) bool {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch t := v.(type) {
+		case bool:
+			return t
+		case string:
+			s := strings.ToLower(strings.TrimSpace(t))
+			if s == "true" || s == "1" || s == "yes" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func pickStringSlice(m map[string]any, key string) []string {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil
+	}
+	var out []string
+	switch t := v.(type) {
+	case []any:
+		for _, x := range t {
+			if s, ok := valueToString(x); ok {
+				s = strings.TrimSpace(s)
+				if s != "" {
+					out = append(out, s)
+				}
+			}
+		}
+	case []string:
+		for _, s := range t {
+			s = strings.TrimSpace(s)
+			if s != "" {
+				out = append(out, s)
+			}
+		}
+	case string:
+		if s := strings.TrimSpace(t); s != "" {
+			out = append(out, s)
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
+}
+
+// normalizeFields 把新增 / 编辑提交的字段（或导入文件中的记录）规范化成 Record（不含 ID）。
+// 兼容本软件旧版 5 字段导出、新版完整记录、以及 PxPal 原始 disks 记录。
+func normalizeFields(m map[string]any) (Record, error) {
+	name := pickString(m, "gameName", "displayName", "customName", "name")
+	if name == "" {
+		return Record{}, verr("缺少游戏名称（gameName）")
+	}
+	platform := pickString(m, "platform")
+	if platform == "" {
+		return Record{}, verr("缺少平台（platform）")
+	}
+	price := pickString(m, "purchasePrice")
+	if price == "" {
+		return Record{}, verr("缺少购买价格（purchasePrice）")
+	}
+	if !priceRe.MatchString(price) {
+		return Record{}, verr("购买价格格式无效：%q", price)
+	}
+	rec := Record{
+		GameID:               pickString(m, "gameId"),
+		GameName:             name,
+		GameIconURL:          pickString(m, "gameIconUrl", "coverUrl", "iconUrl"),
+		CustomName:           pickString(m, "customName"),
+		Platform:             platform,
+		GameEdition:          pickString(m, "gameEdition"),
+		OwnershipType:        pickString(m, "ownershipType"),
+		AcquisitionState:     pickString(m, "acquisitionState"),
+		Completeness:         pickString(m, "completeness"),
+		Region:               pickString(m, "region"),
+		DiscCondition:        pickString(m, "discCondition"),
+		BoxCondition:         pickString(m, "boxCondition"),
+		ManualCondition:      pickString(m, "manualCondition"),
+		AcquisitionMethod:    pickString(m, "acquisitionMethod"),
+		AcquisitionSource:    pickString(m, "acquisitionSource"),
+		AcquisitionDate:      pickString(m, "acquisitionDate"),
+		PriceCurrency:        pickString(m, "priceCurrency", "selectedCurrency"),
+		PurchasePrice:        price,
+		LocalizedPrice:       pickString(m, "localizedPrice"),
+		AdditionalCosts:      pickString(m, "additionalCosts"),
+		IsSold:               pickBool(m, "isSold"),
+		SoldDate:             pickString(m, "soldDate"),
+		SoldPrice:            pickString(m, "soldPrice"),
+		SoldSelectedCurrency: pickString(m, "soldSelectedCurrency", "soldPriceCurrency"),
+		SoldLocalizedPrice:   pickString(m, "soldLocalizedPrice"),
+		SoldTo:               pickString(m, "soldTo"),
+		SoldNotes:            pickString(m, "soldNotes"),
+		IsLentOut:            pickBool(m, "isLentOut"),
+		LentToName:           pickString(m, "lentToName"),
+		LentDate:             pickString(m, "lentDate"),
+		BonusItems:           pickStringSlice(m, "bonusItems"),
+		BonusNotes:           pickString(m, "bonusNotes"),
+		CollectorNotes:       pickString(m, "collectorNotes"),
+		AcquisitionNotes:     pickString(m, "acquisitionNotes"),
+		LocationNotes:        pickString(m, "locationNotes"),
+	}
+	applyDefaults(&rec)
+	return rec, nil
+}
+
+func applyDefaults(rec *Record) {
+	if rec.GameEdition == "" {
+		rec.GameEdition = enumDefaults["gameEdition"]
+	}
+	if rec.OwnershipType == "" {
+		rec.OwnershipType = enumDefaults["ownershipType"]
+	}
+	if rec.AcquisitionState == "" {
+		rec.AcquisitionState = enumDefaults["acquisitionState"]
+	}
+	if rec.Completeness == "" {
+		rec.Completeness = enumDefaults["completeness"]
+	}
+	if rec.Region == "" {
+		rec.Region = enumDefaults["region"]
+	}
+	if rec.DiscCondition == "" {
+		rec.DiscCondition = enumDefaults["discCondition"]
+	}
+	if rec.BoxCondition == "" {
+		rec.BoxCondition = enumDefaults["boxCondition"]
+	}
+	if rec.ManualCondition == "" {
+		rec.ManualCondition = enumDefaults["manualCondition"]
+	}
+	if rec.AcquisitionMethod == "" {
+		rec.AcquisitionMethod = enumDefaults["acquisitionMethod"]
+	}
+	if rec.PriceCurrency == "" {
+		rec.PriceCurrency = localCurrency()
+	}
+	if rec.AdditionalCosts == "" {
+		rec.AdditionalCosts = "0"
+	}
+	if rec.BonusItems == nil {
+		rec.BonusItems = []string{}
+	}
+	// 未售出时清空售出信息，未外借时清空外借信息（与前端表单的开关一致）
+	if !rec.IsSold {
+		rec.SoldDate = ""
+		rec.SoldPrice = ""
+		rec.SoldSelectedCurrency = ""
+		rec.SoldLocalizedPrice = ""
+		rec.SoldTo = ""
+		rec.SoldNotes = ""
+	}
+	if !rec.IsLentOut {
+		rec.LentToName = ""
+		rec.LentDate = ""
+	}
+}
+
+// parseRecordsJSON 解析导入文件或本软件数据文件。
+// 支持：纯数组、{records:[...]}、{disks:[...]}。
+func parseRecordsJSON(data []byte) ([]Record, error) {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, verr("文件内容为空")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, verr("不是有效的 JSON：%v", err)
+	}
+	var list []any
+	switch t := v.(type) {
+	case []any:
+		list = t
+	case map[string]any:
+		if r, ok := t["records"].([]any); ok {
+			list = r
+		} else if d, ok := t["disks"].([]any); ok {
+			list = d
+		} else {
+			return nil, verr("JSON 中没有找到 records 或 disks 数组")
+		}
+	default:
+		return nil, verr("JSON 顶层应为数组，或包含 records / disks 数组的对象")
+	}
+
+	records := make([]Record, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for i, item := range list {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, verr("第 %d 条记录不是对象", i+1)
+		}
+		rec, err := normalizeFields(m)
+		if err != nil {
+			return nil, verr("第 %d 条记录：%v", i+1, err)
+		}
+		id := newRecordID()
+		for seen[id] {
+			id = newRecordID()
+		}
+		seen[id] = true
+		rec.ID = id
+		records = append(records, rec)
+	}
+	return records, nil
+}
+
+func newRecordID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ---------- 存储 ----------
+
+type Store struct {
+	mu      sync.RWMutex
+	path    string
+	records []Record
+}
+
+func OpenStore(path string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("无法创建数据目录：%w", err)
+	}
+	st := &Store{path: path}
+	if b, err := os.ReadFile(path); err == nil {
+		recs, perr := parseRecordsJSON(b)
+		if perr != nil {
+			return nil, fmt.Errorf("数据文件 %s 解析失败：%w", path, perr)
+		}
+		st.records = recs
+		// 统一写回一次（旧数据按 PxPal 默认值补齐缺省字段并更新数据文件版本）
+		if err := st.saveLocked(); err != nil {
+			return nil, err
+		}
+		return st, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("无法读取数据文件：%w", err)
+	}
+	// 首次运行：没有内置默认数据，从空收藏开始（可通过「同步」从 PxPal 拉取）
+	st.records = []Record{}
+	if err := st.saveLocked(); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func (s *Store) saveLocked() error {
+	if s.records == nil {
+		s.records = []Record{}
+	}
+	payload := dataFile{
+		Format:    "pxpal-local-data",
+		Version:   2,
+		UpdatedAt: time.Now().Format(time.RFC3339),
+		Records:   s.records,
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(payload); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.tmp-%d", s.path, time.Now().UnixNano())
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+		return fmt.Errorf("写入数据文件失败：%w", err)
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("保存数据文件失败：%w", err)
+	}
+	return nil
+}
+
+func (s *Store) List() []Record {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Record, len(s.records))
+	copy(out, s.records)
+	return out
+}
+
+func (s *Store) Add(fields map[string]any) (Record, error) {
+	rec, err := normalizeFields(fields)
+	if err != nil {
+		return Record{}, err
+	}
+	rec.ID = newRecordID()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.records = append(s.records, rec)
+	if err := s.saveLocked(); err != nil {
+		s.records = s.records[:len(s.records)-1]
+		return Record{}, err
+	}
+	return rec, nil
+}
+
+func (s *Store) Update(id string, fields map[string]any) (Record, error) {
+	rec, err := normalizeFields(fields)
+	if err != nil {
+		return Record{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, r := range s.records {
+		if r.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return Record{}, errNotFound
+	}
+	rec.ID = id
+	old := s.records[idx]
+	s.records[idx] = rec
+	if err := s.saveLocked(); err != nil {
+		s.records[idx] = old
+		return Record{}, err
+	}
+	return rec, nil
+}
+
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, r := range s.records {
+		if r.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return errNotFound
+	}
+	old := append([]Record(nil), s.records...)
+	s.records = append(s.records[:idx], s.records[idx+1:]...)
+	if err := s.saveLocked(); err != nil {
+		s.records = old
+		return err
+	}
+	return nil
+}
+
+// Import 用导入文件的内容整体替换当前数据，替换前自动备份。
+func (s *Store) Import(data []byte) (int, string, error) {
+	recs, err := parseRecordsJSON(data)
+	if err != nil {
+		return 0, "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	backupName := s.backupLocked()
+	old := s.records
+	s.records = recs
+	if err := s.saveLocked(); err != nil {
+		s.records = old
+		return 0, "", err
+	}
+	return len(recs), backupName, nil
+}
+
+// ReplaceAll 用给定记录整体替换当前数据（用于从 PxPal 拉取同步），替换前自动备份。
+func (s *Store) ReplaceAll(records []Record) error {
+	if records == nil {
+		records = []Record{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.backupLocked()
+	old := s.records
+	s.records = records
+	if err := s.saveLocked(); err != nil {
+		s.records = old
+		return err
+	}
+	return nil
+}
+
+// backupLocked 把当前数据备份到数据文件同目录的 backups/ 下，最多保留 20 份。
+func (s *Store) backupLocked() string {
+	dir := filepath.Join(filepath.Dir(s.path), "backups")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ""
+	}
+	name := "pre-import-" + time.Now().Format("20060102-150405") + "-" + fmt.Sprintf("%03d", time.Now().Nanosecond()/1e6) + ".json"
+	payload := dataFile{
+		Format:    "pxpal-local-backup",
+		Version:   2,
+		UpdatedAt: time.Now().Format(time.RFC3339),
+		Records:   s.records,
+	}
+	b, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return ""
+	}
+	full := filepath.Join(dir, name)
+	if err := os.WriteFile(full, b, 0o644); err != nil {
+		return ""
+	}
+	// 清理旧备份
+	entries, err := os.ReadDir(dir)
+	if err == nil {
+		var names []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasPrefix(e.Name(), "pre-import-") && strings.HasSuffix(e.Name(), ".json") {
+				names = append(names, e.Name())
+			}
+		}
+		sort.Strings(names)
+		for len(names) > 20 {
+			_ = os.Remove(filepath.Join(dir, names[0]))
+			names = names[1:]
+		}
+	}
+	return name
+}
+
+// ---------- 成本计算（供 CSV 导出使用，与前端逻辑一致） ----------
+
+func num(v string) (float64, bool) {
+	s := strings.TrimSpace(v)
+	if s == "" || !priceRe.MatchString(s) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return f, true
+}
+
+func fmtMoney(n float64) string {
+	r := float64(int64(n*100+sign(n)*0.5)) / 100
+	if r == 0 {
+		return "0"
+	}
+	return strconv.FormatFloat(r, 'f', -1, 64)
+}
+
+func sign(n float64) float64 {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+
+func purchaseLocal(rec Record) (float64, bool) {
+	cur := strings.TrimSpace(rec.PriceCurrency)
+	if cur == "" {
+		cur = localCurrency()
+	}
+	if strings.EqualFold(cur, localCurrency()) {
+		return num(rec.PurchasePrice)
+	}
+	if v, ok := num(rec.LocalizedPrice); ok {
+		return v, true
+	}
+	return 0, false
+}
+
+func totalCost(rec Record) (float64, bool) {
+	p, ok := purchaseLocal(rec)
+	if !ok {
+		return 0, false
+	}
+	add, _ := num(rec.AdditionalCosts)
+	return p + add, true
+}
+
+func soldLocal(rec Record) (float64, bool) {
+	cur := strings.TrimSpace(rec.SoldSelectedCurrency)
+	if cur == "" {
+		cur = strings.TrimSpace(rec.PriceCurrency)
+	}
+	if cur == "" || strings.EqualFold(cur, localCurrency()) {
+		return num(rec.SoldPrice)
+	}
+	return num(rec.SoldLocalizedPrice)
+}
+
+func netCost(rec Record) (float64, bool) {
+	t, ok := totalCost(rec)
+	if !ok {
+		return 0, false
+	}
+	if !rec.IsSold {
+		return t, true
+	}
+	if s, ok := soldLocal(rec); ok {
+		return t - s, true
+	}
+	return t, true
+}
+
+// ---------- 导出 ----------
+
+type exportFile struct {
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	Format         string   `json:"format"`
+	Version        int      `json:"version"`
+	ExportedAt     string   `json:"exportedAt"`
+	Count          int      `json:"count"`
+	RequiredFields []string `json:"requiredFields"`
+	Records        []Record `json:"records"`
+}
+
+func (s *Store) ExportJSON() ([]byte, error) {
+	recs := s.List()
+	out := exportFile{
+		Title:          "PxPal 实体盘收藏数据",
+		Description:    "包含 PxPal 新增必需字段与完整收藏信息（平台、版本、地区、成色、购入信息、售出/外借、特典、备注等），可在本软件中重新导入。",
+		Format:         "pxpal-records",
+		Version:        2,
+		ExportedAt:     time.Now().Format(time.RFC3339),
+		Count:          len(recs),
+		RequiredFields: []string{"gameId", "gameName", "gameIconUrl", "platform", "purchasePrice"},
+		Records:        make([]Record, 0, len(recs)),
+	}
+	for _, r := range recs {
+		r.ID = "" // 导出不含内部 id
+		out.Records = append(out.Records, r)
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(out); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Store) ExportCSV() ([]byte, error) {
+	recs := s.List()
+	var buf bytes.Buffer
+	buf.Write([]byte{0xEF, 0xBB, 0xBF}) // UTF-8 BOM，Excel 直接打开不乱码
+	w := csv.NewWriter(&buf)
+	w.UseCRLF = true
+	header := []string{
+		"游戏ID", "游戏名", "自定义名称", "平台", "版本", "地区", "所有权", "获取状态", "完整度",
+		"光盘成色", "外盒成色", "说明书成色", "获取方式", "获取来源", "购入日期",
+		"购入价格", "币种", "本币价格", "附加费用", "总成本(CNY)", "净成本(CNY)",
+		"是否售出", "售出日期", "售出价格", "售出币种", "售出本币价格", "售给", "售出备注",
+		"是否外借", "借给", "借出日期", "外置特典", "特典备注", "收藏备注", "获取备注", "位置备注", "封面URL",
+	}
+	if err := w.Write(header); err != nil {
+		return nil, err
+	}
+	yesNo := func(b bool) string {
+		if b {
+			return "是"
+		}
+		return "否"
+	}
+	for _, r := range recs {
+		bonus := make([]string, 0, len(r.BonusItems))
+		for _, b := range r.BonusItems {
+			bonus = append(bonus, labelOf("bonusItems", b))
+		}
+		totalStr, netStr := "", ""
+		if v, ok := totalCost(r); ok {
+			totalStr = fmtMoney(v)
+		}
+		if v, ok := netCost(r); ok {
+			netStr = fmtMoney(v)
+		}
+		row := []string{
+			r.GameID, r.GameName, r.CustomName,
+			labelOf("platforms", r.Platform), labelOf("editions", r.GameEdition), labelOf("regions", r.Region),
+			labelOf("ownershipTypes", r.OwnershipType), labelOf("acquisitionStates", r.AcquisitionState),
+			labelOf("completeness", r.Completeness),
+			labelOf("conditions", r.DiscCondition), labelOf("conditions", r.BoxCondition), labelOf("conditions", r.ManualCondition),
+			labelOf("acquisitionMethods", r.AcquisitionMethod), r.AcquisitionSource, r.AcquisitionDate,
+			r.PurchasePrice, r.PriceCurrency, r.LocalizedPrice, r.AdditionalCosts, totalStr, netStr,
+			yesNo(r.IsSold), r.SoldDate, r.SoldPrice, r.SoldSelectedCurrency, r.SoldLocalizedPrice, r.SoldTo, r.SoldNotes,
+			yesNo(r.IsLentOut), r.LentToName, r.LentDate, strings.Join(bonus, " / "), r.BonusNotes,
+			r.CollectorNotes, r.AcquisitionNotes, r.LocationNotes, r.GameIconURL,
+		}
+		if err := w.Write(row); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
