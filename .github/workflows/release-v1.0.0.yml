@@ -1,0 +1,32 @@
+name: Publish v1.0.0 release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v1.0.0.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            echo "Release v1.0.0 already exists"
+          else
+            gh release create v1.0.0 \
+              dist/PxPalCollection.exe \
+              dist/PxPalCollection-v1.0.0-win64.zip \
+              --title "PxPal Collection v1.0.0" \
+              --notes "PxPal 收藏 v1.0.0 正式版：Windows 单文件程序与完整程序包。首次启动为空收藏，支持 PxPal 双向同步、直连 IGDB / 通过 PxPal 搜索、PSN 头像同步、统一配置文件与窗口大小记忆。"
+          fi
