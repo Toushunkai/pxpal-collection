@@ -7,3 +7,7 @@ backups/
 *.tmp
 node_modules/
 node_modules.orig/
+covers/*.jpg
+covers/*.jpeg
+covers/*.png
+covers/*.webp

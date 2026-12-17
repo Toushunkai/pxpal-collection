@@ -66,6 +66,10 @@ func main() {
 				continue
 			}
 			name := e.Name()
+			ext := strings.ToLower(filepath.Ext(name))
+			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
+				continue
+			}
 			key := strings.TrimSuffix(name, filepath.Ext(name))
 			covers[key] = name
 		}
