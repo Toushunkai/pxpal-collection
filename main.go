@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,7 +26,7 @@ import (
 const appID = "pxpal-collection"
 const appVersion = "1.0.0"
 
-//go:embed web/* covers/* meta.json
+//go:embed web/* meta.json
 var assets embed.FS
 
 type App struct {
@@ -60,20 +59,6 @@ func main() {
 	}
 
 	covers := make(map[string]string)
-	if entries, err := fs.ReadDir(assets, "covers"); err == nil {
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			ext := strings.ToLower(filepath.Ext(name))
-			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
-				continue
-			}
-			key := strings.TrimSuffix(name, filepath.Ext(name))
-			covers[key] = name
-		}
-	}
 
 	app := &App{store: store, covers: covers, dataPath: dataPath, sync: newSyncManager(), igdb: newIGDBManager()}
 	handler := app.handler()
