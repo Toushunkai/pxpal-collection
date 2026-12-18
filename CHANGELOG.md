@@ -2,6 +2,13 @@
 
 本项目的版本号遵循语义化版本：新功能增加次版本号，兼容性修复增加修订号。每次更新前同步修改 `VERSION`、`main.go` 的 `appVersion`、`app.manifest`（含重新生成 `rsrc_windows_amd64.syso`）、本文件、README 中的版本号，并重新生成 `dist/` 下的 Windows 发布包。
 
+## v1.1.2 - 2026-12-18
+
+### 文档
+- README 增加界面预览图：空收藏状态、收藏浏览网格、AI 修改收藏弹窗。
+- Windows 发布压缩包同时附带 `docs/screenshots/` 预览图，方便离线查看 README。
+- 文档补充程序包内容说明。
+
 ## v1.1.1 - 2026-12-18
 
 ### 调整
