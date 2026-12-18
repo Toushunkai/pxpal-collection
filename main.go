@@ -35,6 +35,7 @@ type App struct {
 	dataPath string
 	sync     *syncManager
 	igdb     *igdbManager
+	ai       *aiManager
 }
 
 func main() {
@@ -60,7 +61,7 @@ func main() {
 
 	covers := make(map[string]string)
 
-	app := &App{store: store, covers: covers, dataPath: dataPath, sync: newSyncManager(), igdb: newIGDBManager()}
+	app := &App{store: store, covers: covers, dataPath: dataPath, sync: newSyncManager(), igdb: newIGDBManager(), ai: newAIManager()}
 	handler := app.handler()
 
 	// 选择端口：默认 17890-17899；若端口上已运行本程序，则直接打开已有页面
@@ -364,6 +365,8 @@ func (a *App) handler() http.Handler {
 			a.serveWeb(w, r, "web/style.css", "text/css; charset=utf-8")
 		case p == "/app-icon.png":
 			a.serveWeb(w, r, "web/app-icon.png", "image/png")
+		case strings.HasPrefix(p, "/plat-") && strings.HasSuffix(p, ".webp"):
+			a.serveWeb(w, r, "web"+p, "image/webp")
 		case p == "/api/avatar":
 			a.handleAvatar(w, r)
 		case p == "/app.js":
@@ -446,6 +449,24 @@ func (a *App) handler() http.Handler {
 				return
 			}
 			a.handleSyncPullApply(w, r)
+		case p == "/api/ai/config":
+			if r.Method != http.MethodGet && r.Method != http.MethodPost {
+				methodNotAllowed(w)
+				return
+			}
+			a.handleAIConfig(w, r)
+		case p == "/api/ai/preview":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w)
+				return
+			}
+			a.handleAIPreview(w, r)
+		case p == "/api/ai/apply":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w)
+				return
+			}
+			a.handleAIApply(w, r)
 		case p == "/api/remote/login":
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w)
@@ -609,7 +630,13 @@ type syncPreviewRequest struct {
 	Pin     string `json:"pin"`
 }
 
+type syncUpdateView struct {
+	Record  RecordView    `json:"record"`
+	Changes []fieldChange `json:"changes"`
+}
+
 type syncFailure struct {
+	Action   string `json:"action"`
 	GameName string `json:"gameName"`
 	Platform string `json:"platform"`
 	Error    string `json:"error"`
@@ -644,18 +671,25 @@ func (a *App) handleSyncPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	a.sync.setAuth(base, token)
 	a.syncAvatar(base, token)
-	remote, err := a.sync.fetchDisks(base, token)
+	remote, err := a.sync.fetchDiskRecords(base, token)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	local := a.store.List()
-	toAdd, existing, remoteOnly := planIncremental(local, remote)
-	a.sync.setSession(&syncSession{BaseURL: base, Token: token, Plan: toAdd, CreatedAt: time.Now()})
+	toAdd, toUpdate, existing, remoteOnly, matches := planPush(local, remote)
+	plan := make([]syncItem, 0, len(toAdd)+len(toUpdate))
+	plan = append(plan, toAdd...)
+	plan = append(plan, toUpdate...)
+	a.sync.setSession(&syncSession{BaseURL: base, Token: token, Plan: plan, Matches: matches, CreatedAt: time.Now()})
 
-	items := make([]RecordView, 0, len(toAdd))
-	for _, rec := range toAdd {
-		items = append(items, a.view(rec))
+	addItems := make([]RecordView, 0, len(toAdd))
+	for _, it := range toAdd {
+		addItems = append(addItems, a.view(it.Record))
+	}
+	updateItems := make([]syncUpdateView, 0, len(toUpdate))
+	for _, it := range toUpdate {
+		updateItems = append(updateItems, syncUpdateView{Record: a.view(it.Record), Changes: it.Changes})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
@@ -663,13 +697,16 @@ func (a *App) handleSyncPreview(w http.ResponseWriter, r *http.Request) {
 		"localCount":      len(local),
 		"remoteCount":     len(remote),
 		"toAddCount":      len(toAdd),
+		"toUpdateCount":   len(toUpdate),
 		"existingCount":   existing,
 		"remoteOnlyCount": remoteOnly,
-		"toAdd":           items,
+		"toAdd":           addItems,
+		"toUpdate":        updateItems,
 	})
 }
 
-// handleSyncApply 把预览时确认过的增量清单逐条 POST 到 PxPal。
+// handleSyncApply 把预览时确认过的增量清单写入 PxPal：
+// 新增记录逐条 POST，已有记录逐条更新（PUT/PATCH）；成功后回写远端 id 便于后续继续定位。
 func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 	sess := a.sync.getSession()
 	if sess == nil || sess.Token == "" || time.Since(sess.CreatedAt) > 15*time.Minute {
@@ -679,33 +716,90 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 	}
 	a.sync.clearSession()
 
-	added := 0
+	// 预览时已经匹配到的记录，即使内容没变也保存远端 id。
+	for _, m := range sess.Matches {
+		_, _ = a.store.SetPxPalID(m.LocalID, m.RemoteID)
+	}
+
+	added, updated := 0, 0
 	failed := make([]syncFailure, 0)
-	for i, rec := range sess.Plan {
-		st, b, err := a.sync.call(http.MethodPost, sess.BaseURL+"/api/disks", sess.Token, buildRemoteAddPayload(rec))
+	for i, item := range sess.Plan {
+		rec := item.Record
+		fail := func(msg string) {
+			failed = append(failed, syncFailure{
+				Action: item.Action, GameName: rec.GameName, Platform: rec.Platform, Error: msg,
+			})
+		}
+		var st int
+		var b []byte
+		var err error
+		if item.Action == "update" {
+			if strings.TrimSpace(item.RemoteID) == "" {
+				fail("PxPal 未返回该记录 ID，无法更新；请先在 PxPal 中确认记录存在后重试")
+				continue
+			}
+			st, b, err = a.sync.updateRemoteDisk(sess.BaseURL, sess.Token, item.RemoteID, rec)
+		} else {
+			st, b, err = a.sync.call(http.MethodPost, sess.BaseURL+"/api/disks", sess.Token, buildRemoteAddPayload(rec))
+		}
 		if err != nil {
-			failed = append(failed, syncFailure{GameName: rec.GameName, Platform: rec.Platform, Error: "网络请求失败：" + err.Error()})
+			fail("网络请求失败：" + err.Error())
 			continue
 		}
 		if st == http.StatusUnauthorized {
-			failed = append(failed, syncFailure{GameName: rec.GameName, Platform: rec.Platform, Error: "登录已失效，请重新预览同步"})
+			fail("登录已失效，请重新预览同步")
 			for _, rest := range sess.Plan[i+1:] {
-				failed = append(failed, syncFailure{GameName: rest.GameName, Platform: rest.Platform, Error: "登录已失效，请重新预览同步"})
+				failed = append(failed, syncFailure{
+					Action: rest.Action, GameName: rest.Record.GameName, Platform: rest.Record.Platform,
+					Error: "登录已失效，请重新预览同步",
+				})
 			}
 			break
 		}
 		if st < 200 || st >= 300 {
-			failed = append(failed, syncFailure{GameName: rec.GameName, Platform: rec.Platform, Error: remoteErrMessage(st, b)})
+			fail(remoteErrMessage(st, b))
 			continue
 		}
-		added++
+		if item.Action == "update" {
+			updated++
+		} else {
+			added++
+		}
+		if id := extractRemoteID(b); id != "" {
+			_, _ = a.store.SetPxPalID(item.LocalID, id)
+		}
+	}
+	// 新增接口若没有返回 id，重新读取一次远端列表补齐对应关系（失败不影响已完成的写入）。
+	if added > 0 || updated > 0 {
+		a.refreshPxPalIDs(sess.BaseURL, sess.Token)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"planned": len(sess.Plan),
 		"added":   added,
+		"updated": updated,
 		"failed":  failed,
 	})
+}
+
+// refreshPxPalIDs 读取一次 PxPal 收藏，把本地记录对应到的远端 id 补写回本地。
+// 这是尽力而为的辅助步骤：失败时只保留原有映射，不影响已经完成的同步。
+func (a *App) refreshPxPalIDs(baseURL, token string) {
+	remote, err := a.sync.fetchDiskRecords(baseURL, token)
+	if err != nil {
+		return
+	}
+	local := a.store.List()
+	indexes := matchRecords(local, remote)
+	for i, lr := range local {
+		j := indexes[i]
+		if j < 0 {
+			continue
+		}
+		if remote[j].PxPalID != "" {
+			_, _ = a.store.SetPxPalID(lr.ID, remote[j].PxPalID)
+		}
+	}
 }
 
 // ---------- PxPal 游戏库搜索（添加游戏盘用） ----------
@@ -839,7 +933,9 @@ func (a *App) handleSyncPullPreview(w http.ResponseWriter, r *http.Request) {
 	})
 	views := make([]map[string]any, 0, len(items))
 	for _, it := range items {
-		views = append(views, map[string]any{"action": it.Action, "record": a.view(it.Record)})
+		views = append(views, map[string]any{
+			"action": it.Action, "record": a.view(it.Record), "changes": it.Changes,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,

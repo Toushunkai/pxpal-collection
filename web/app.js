@@ -244,15 +244,106 @@
     if (a < 0) return '净收益 ' + fmtMoney(-a);
     return '保本';
   }
-  // PxPal 风格封面：保持原始比例（PS5/Switch 等平台封面宽高比不同），底对齐居中
+  // PxPal 实体盘封面渲染：按 PxPal 前端 cover 组件（case-plastic + banner + art）移植。
+  // 封面图仍来自记录里的 gameIconUrl，不内置任何游戏封面图片。
+  var PXPAL_CASES = {
+    PS5: { color: '#0865ED', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['3.2%', '3.2%', '2.2%', '0%'] },
+    PS_VR2: { color: '#0865ED', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['3.2%', '3.2%', '2.2%', '0%'] },
+    PS4: { color: '#087FCD', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['2.6%', '2.8%', '2.2%', '0%'] },
+    PS_VR: { color: '#087FCD', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['2.6%', '2.8%', '2.2%', '0%'] },
+    PS_VITA: { color: '#057DD1', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['3.0%', '4.0%', '2.6%', '0%'] },
+    NINTENDO_SWITCH_2: { color: '#E70019', topRadius: '5.2%', bottomRadius: '5.2%', rim: ['2.4%', '2.4%', '2.2%', '0%'] },
+    NINTENDO_SWITCH: { color: '#BFCFD3', clear: true, topRadius: '5.2%', bottomRadius: '5.2%', rim: ['2.4%', '4.2%', '2.2%', '0%'] },
+    PS3: { color: '#C5CED1', clear: true, topRadius: '6.8%', bottomRadius: '2.0%', rim: ['8.2%', '3.6%', '2.2%', '0%'] },
+    PSP: { color: '#C5CED1', clear: true, topRadius: '3.6%', bottomRadius: '3.6%', rim: ['2.6%', '4.8%', '2.2%', '0%'] },
+    PS1: { color: '#C5CED1', clear: true, topRadius: '1.4%', bottomRadius: '1.4%', rim: ['2.4%', '1.8%', '2.4%', '2.4%'] },
+    PS2: { color: '#25262B', topRadius: '2.0%', bottomRadius: '2.0%', rim: ['2.2%', '3.2%', '2.2%', '0%'] },
+    XBOX_360: { color: '#7FA52F', topRadius: '2.6%', bottomRadius: '2.6%', rim: ['2.4%', '2.4%', '2.2%', '0%'] },
+    XBOX_ONE: { color: '#279448', topRadius: '2.6%', bottomRadius: '2.6%', rim: ['2.4%', '2.4%', '2.2%', '0%'] },
+    XBOX_SERIES: { color: '#238239', topRadius: '2.6%', bottomRadius: '2.6%', rim: ['2.4%', '2.4%', '2.2%', '0%'] },
+    XBOX: { color: '#65A522', topRadius: '2.6%', bottomRadius: '2.6%', rim: ['2.4%', '2.4%', '2.2%', '0%'] },
+    _: { color: '#43464B', topRadius: '3.2%', bottomRadius: '3.2%', rim: ['2.4%', '2.6%', '2.2%', '0%'] }
+  };
+  var PXPAL_BANNERS = {
+    PS5: { bg: 'linear-gradient(90deg,#fff,#fff)', fg: '#111' },
+    PS4: { bg: 'linear-gradient(90deg,#0066cc,#66b3ff)', fg: '#fff' },
+    PS3: { bg: 'linear-gradient(90deg,#1a1a1a,#4d4d4d)', fg: '#fff' },
+    NINTENDO_SWITCH: { bg: 'linear-gradient(180deg,#ef1d25,#de161d)', fg: '#fff', layout: 'corner' },
+    NINTENDO_SWITCH_2: { bg: 'linear-gradient(180deg,#ff2027,#df1219)', fg: '#fff', layout: 'wide' },
+    XBOX_SERIES: { bg: 'linear-gradient(90deg,#107C10,#52B043)', fg: '#fff', layout: 'corner' },
+    XBOX_ONE: { bg: 'linear-gradient(180deg,#2ca83f,#228e34)', fg: '#fff', layout: 'centered' },
+    XBOX_360: { bg: 'linear-gradient(90deg,#fff,#fff)', fg: '#111', layout: 'leftRight' },
+    XBOX: { bg: 'linear-gradient(90deg,#107C10,#52B043)', fg: '#fff' },
+    _: { bg: 'linear-gradient(90deg,#1a1a1a,#4d4d4d)', fg: '#fff' }
+  };
+  var PLATFORM_LOGOS = {
+    PS5: 'plat-ps5.webp', PS4: 'plat-ps4.webp', PS3: 'plat-ps3.webp', PS2: 'plat-ps2.webp', PS1: 'plat-ps1.webp',
+    PS_VITA: 'plat-vita.webp', PSP: 'plat-psp.webp', PS_VR: 'plat-psvr.webp', PS_VR2: 'plat-psvr2.webp',
+    NINTENDO_SWITCH: 'plat-switch.webp', NINTENDO_SWITCH_2: 'plat-switch2.webp',
+    XBOX_SERIES: 'plat-xbox-series.webp', XBOX_ONE: 'plat-xbox-one.webp', XBOX_360: 'plat-xbox-360.webp', XBOX: 'plat-xbox.webp'
+  };
+  var PLATFORM_BANNER_RIGHT = { XBOX_360: 'plat-xbox-360-right.webp' };
+  var COVER_SIZES = {
+    PS5: [135, 170], PS4: [135, 170], PS3: [135, 170], PS_VR: [135, 170], PS_VR2: [135, 170],
+    XBOX_SERIES: [135, 170], XBOX_ONE: [135, 170], XBOX_360: [135, 170],
+    NINTENDO_SWITCH: [105, 170], NINTENDO_SWITCH_2: [105, 170],
+    PS_VITA: [105, 135], PSP: [99, 168], PS1: [142, 125], PS2: [135, 191], XBOX: [135, 190],
+    _: [135, 170]
+  };
+
+  function platformBannerHTML(platform) {
+    var p = String(platform || '').toUpperCase();
+    var cfg = PXPAL_BANNERS[p] || PXPAL_BANNERS._;
+    var logoFile = PLATFORM_LOGOS[p] || '';
+    var logo = logoFile
+      ? '<img class="plogo' + (p === 'PS5' ? ' invert' : '') + '" src="/' + logoFile + '" alt="" draggable="false" onerror="this.hidden=true">'
+      : '';
+    var fallback = '<span class="platform-fallback" style="color:' + cfg.fg + '">' + esc(p.replace(/_/g, ' ')) + '</span>';
+    var inner = logo + fallback;
+    if (cfg.layout === 'corner' || cfg.layout === 'wide') {
+      return '<span class="banner ' + cfg.layout + (p === 'NINTENDO_SWITCH_2' ? ' switch2' : '') + '">' +
+        '<span class="pblock" style="background:' + cfg.bg + '">' + inner + '</span></span>';
+    }
+    if (cfg.layout === 'leftRight') {
+      var rightFile = PLATFORM_BANNER_RIGHT[p] || '';
+      var right = rightFile
+        ? '<img class="pright" src="/' + rightFile + '" alt="" draggable="false" onerror="this.hidden=true">'
+        : '';
+      return '<span class="banner leftRight" style="background:' + cfg.bg + '">' + inner + right + '</span>';
+    }
+    return '<span class="banner' + (cfg.layout === 'centered' ? ' centered' : '') + '" style="background:' + cfg.bg + '">' + inner + '</span>';
+  }
+
   function coverStageHTML(rec, extraClass) {
     var src = rec.cover || rec.gameIconUrl || '';
     var name = displayName(rec);
-    var cls = 'cover-stage' + (extraClass ? ' ' + extraClass : '') + (src ? '' : ' noimg');
-    return '<div class="' + cls + '">' +
-      '<span class="cover-fallback" style="--h:' + hueOf(name) + '">' + esc(initials(name)) + '</span>' +
-      (src ? '<img class="case-img" src="' + esc(src) + '" alt="' + esc(name) + '" loading="lazy" decoding="async" onerror="this.parentNode.classList.add(\'noimg\');this.remove()">' : '') +
-      '</div>';
+    var platform = String(rec.platform || '').trim();
+    var p = platform.toUpperCase();
+    var thumbOnly = /(^|\s)(gs-cover|picked-cover|sync-cover)(\s|$)/.test(extraClass || '');
+    var showBanner = !!(platform && !thumbOnly);
+    var cfg = PXPAL_CASES[p] || PXPAL_CASES._;
+    var dims = COVER_SIZES[p] || COVER_SIZES._;
+    var scale = Math.min(1, 142 / dims[0], 191 / dims[1]);
+    var style = 'width:' + (dims[0] * scale / 142 * 100).toFixed(2) + '%;height:' +
+      (dims[1] * scale / 191 * 100).toFixed(2) + '%;' +
+      '--cover-ratio:' + (dims[0] / dims[1]) + ';' +
+      '--case-color:' + cfg.color + ';' +
+      '--case-r-top:' + cfg.topRadius + ';' +
+      '--case-r-bottom:' + cfg.bottomRadius + ';' +
+      '--rim-top:' + cfg.rim[0] + ';' +
+      '--rim-right:' + cfg.rim[1] + ';' +
+      '--rim-bottom:' + cfg.rim[2] + ';' +
+      '--rim-left:' + cfg.rim[3] + ';';
+    var classes = 'cover cover-' + p.toLowerCase() + ' case-plastic' + (cfg.clear ? ' case-clear' : '');
+    var banner = showBanner ? platformBannerHTML(platform) : '';
+    var art = '<span class="art" style="background:linear-gradient(150deg,#3a4a63 0%,rgba(10,13,20,.9) 100%)">' +
+      '<span class="initials">' + esc(initials(name)) + '</span>' +
+      (src ? '<img src="' + esc(src) + '" alt="' + esc(name) + '" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
+      '</span>';
+    return '<div class="cover-stage' + (extraClass ? ' ' + extraClass : '') + '">' +
+      '<span class="' + classes + '" style="' + style + '">' +
+      '<span class="case-insert">' + banner + art + '</span>' +
+      '</span></div>';
   }
   function coverHTML(rec, opts) {
     opts = opts || {};
@@ -431,10 +522,9 @@
   }
   function hideEmpty() { $('#empty').hidden = true; }
 
-  function renderCollection() {
-    var collEl = $('#collection');
+  function visibleRecords() {
     var search = state.search.trim().toLowerCase();
-    var list = state.records.filter(function (r) {
+    return state.records.filter(function (r) {
       if (state.platform !== 'all' && (r.platform || '') !== state.platform) return false;
       if (state.status === 'sold' && !r.isSold) return false;
       if (state.status === 'lent' && !r.isLentOut) return false;
@@ -444,6 +534,11 @@
         return String(v || '').toLowerCase().indexOf(search) >= 0;
       });
     });
+  }
+
+  function renderCollection() {
+    var collEl = $('#collection');
+    var list = visibleRecords();
     var sorters = {
       'name-asc': function (a, b) { return String(displayName(a)).localeCompare(String(displayName(b)), 'zh-Hans-CN'); },
       'name-desc': function (a, b) { return String(displayName(b)).localeCompare(String(displayName(a)), 'zh-Hans-CN'); },
@@ -798,7 +893,7 @@
       '<p class="form-hint">通过 PxPal 搜索游戏库（需要 PxPal 地址和登录 PIN）：</p>' +
       '<div class="row2">' +
       '<div class="field"><label for="gs-url">PxPal 地址</label><input class="input" id="gs-url" placeholder="http://192.168.x.x:8080" value="' + esc(savedUrl) + '"></div>' +
-      '<div class="field"><label for="gs-pin">登录 PIN</label><input class="input" id="gs-pin" type="password" inputmode="numeric" maxlength="12" placeholder="PxPal 登录 PIN" value="' + esc(savedPin) + '" autocomplete="new-password"></div>' +
+      '<div class="field"><label for="gs-pin">登录 PIN</label><input class="input" id="gs-pin" type="text" inputmode="numeric" maxlength="12" placeholder="PxPal 登录 PIN" value="' + esc(savedPin) + '" autocomplete="off"></div>' +
       '</div>' +
       '<div class="gs-connect-actions"><button class="btn primary" id="gs-connect-btn" type="button">连接 PxPal 并搜索</button></div>' +
       '</div>' +
@@ -1433,12 +1528,12 @@
     var overlay = openModal(
       '<div class="modal-head"><h3>与 PxPal 同步</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
       '<form class="form-grid" id="sync-form" novalidate autocomplete="off">' +
-      '<p class="form-hint">先连接 PxPal，再选择同步方向：<b>从 PxPal 同步到本软件</b>（拉取新增/更新）或 <b>从本软件同步到 PxPal</b>（推送本地新增）。两个方向都会先显示增量预览，确认后才会写入。</p>' +
+      '<p class="form-hint">先连接 PxPal，再选择同步方向：<b>从 PxPal 同步到本软件</b>（拉取新增/修改）或 <b>从本软件同步到 PxPal</b>（推送新增/修改）。两个方向都会先显示新增和修改的数量与清单，确认后才会写入。</p>' +
       '<div class="field"><label for="sync-url">PxPal 地址</label>' +
       '<input class="input" id="sync-url" placeholder="http://192.168.x.x:8080" value="' + esc(savedUrl) + '"></div>' +
       '<div class="field"><label for="sync-pin">登录 PIN</label>' +
-      '<input class="input" id="sync-pin" type="password" inputmode="numeric" maxlength="12" placeholder="PxPal 登录 PIN" value="' + esc(savedPin) + '" autocomplete="new-password"></div>' +
-      '<p class="form-hint">推送时会把本软件里的完整字段（版本、地区、成色、购入信息、特典、备注等）带到 PxPal，未填写的字段按 PxPal 网页端默认值补齐。</p>' +
+      '<input class="input" id="sync-pin" type="text" inputmode="numeric" maxlength="12" placeholder="PxPal 登录 PIN" value="' + esc(savedPin) + '" autocomplete="off"></div>' +
+      '<p class="form-hint">推送时会把本软件里的完整字段（版本、地区、成色、购入信息、特典、备注等）带到 PxPal：新增的记录会创建，已有记录会按本软件内容更新（修改）；未填写的字段按 PxPal 网页端默认值补齐。</p>' +
       '<p class="form-error" id="sync-error" role="alert"></p>' +
       '<div class="modal-actions">' +
       '<button type="button" class="btn" data-close>取消</button>' +
@@ -1489,11 +1584,11 @@
       '<div class="sync-mode-list">' +
       '<button type="button" class="sync-mode" id="sync-pull-btn">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 11 4.5 4.5L16.5 11"/><path d="M5 20h14"/></svg>' +
-      '<span class="sync-mode-text"><b>从 PxPal 同步到本软件</b><span>拉取 PxPal 新增的记录，并用 PxPal 数据更新本地已有记录；本地独有的记录保留不删除</span></span>' +
+      '<span class="sync-mode-text"><b>从 PxPal 同步到本软件</b><span>拉取 PxPal 新增的记录，并同步 PxPal 对已有记录的修改；本地独有的记录保留不删除</span></span>' +
       '</button>' +
       '<button type="button" class="sync-mode" id="sync-push-btn">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V9"/><path d="m7.5 13 4.5-4.5L16.5 13"/><path d="M5 4h14"/></svg>' +
-      '<span class="sync-mode-text"><b>从本软件同步到 PxPal</b><span>把本地有、PxPal 没有的新增记录写入 PxPal；只新增，不修改、不删除原站已有记录</span></span>' +
+      '<span class="sync-mode-text"><b>从本软件同步到 PxPal</b><span>把本地新增记录写入 PxPal，并把本地对已有记录的修改同步到 PxPal；不删除原站记录</span></span>' +
       '</button>' +
       '</div>' +
       '<p class="form-error" id="sync-center-error" role="alert"></p>' +
@@ -1526,45 +1621,143 @@
     pushBtn.addEventListener('click', function () { go('push'); });
   }
 
+  // ---------- 同步预览：逐条列出修改字段，并在数量大时分页渲染 ----------
+  var SYNC_PAGE_SIZE = 50;
+
+  function syncChangesHtml(changes) {
+    if (!Array.isArray(changes) || !changes.length) return '';
+    return '<div class="sync-changes">' + changes.map(function (ch) {
+      return '<span class="sync-change"><b>' + esc(ch.label || ch.field || '') + '</b>' +
+        '<span class="sync-change-values"><span class="sync-old">' + esc(ch.before) + '</span>' +
+        '<span class="sync-arrow">→</span><span class="sync-new">' + esc(ch.after) + '</span></span></span>';
+    }).join('') + '</div>';
+  }
+
+  function syncRowHtml(it) {
+    var rec = it.record || {};
+    var action = it.action === 'update' ? 'update' : 'add';
+    var changes = action === 'update' && Array.isArray(it.changes) ? it.changes : [];
+    var tag = action === 'update' ? '<span class="sync-tag update">修改</span>' : '<span class="sync-tag add">新增</span>';
+    var diff = changes.length
+      ? '<details class="sync-diff"><summary>查看 ' + changes.length + ' 项字段变更</summary>' + syncChangesHtml(changes) + '</details>'
+      : '';
+    return '<div class="sync-row pull-row' + (changes.length ? ' has-changes' : '') + '">' + tag + coverStageHTML(rec, 'sync-cover') +
+      '<div class="sync-row-main"><div class="sync-row-name">' + esc(displayName(rec)) + '</div>' +
+      '<div class="sync-row-sub">' + esc(platformLabel(rec.platform)) + (rec.gameId ? ' · ID ' + esc(rec.gameId) : '') + '</div></div>' +
+      '<div class="sync-row-price">' + esc(fmtMoney(purchaseLocal(rec))) + '</div>' + diff + '</div>';
+  }
+
+  function syncListSection(items) {
+    var addCount = 0, updateCount = 0;
+    items.forEach(function (it) { if (it.action === 'update') updateCount++; else addCount++; });
+    return '<div class="sync-tools">' +
+      '<input class="input sync-search" id="sync-list-search" placeholder="搜索游戏名 / 平台 / 游戏 ID" autocomplete="off">' +
+      '<div class="sync-filters" role="group" aria-label="同步记录筛选">' +
+      '<button type="button" class="sync-filter active" data-sync-filter="all">全部 <b>' + items.length + '</b></button>' +
+      '<button type="button" class="sync-filter" data-sync-filter="update">仅修改 <b>' + updateCount + '</b></button>' +
+      '<button type="button" class="sync-filter" data-sync-filter="add">仅新增 <b>' + addCount + '</b></button>' +
+      '</div></div>' +
+      '<div class="sync-list-info" id="sync-list-info"></div>' +
+      '<div class="sync-list" id="sync-list" aria-label="待同步记录列表"></div>' +
+      '<button type="button" class="btn sync-more" id="sync-list-more" hidden></button>';
+  }
+
+  // 所有记录仍会通过“加载更多 / 搜索 / 筛选”完整可达，但一次最多只渲染 50 条。
+  function mountSyncList(overlay, items) {
+    var sorted = items.slice().sort(function (a, b) {
+      if (a.action === b.action) return 0;
+      return a.action === 'update' ? -1 : 1;
+    });
+    var listEl = $('#sync-list', overlay);
+    var infoEl = $('#sync-list-info', overlay);
+    var moreEl = $('#sync-list-more', overlay);
+    var searchEl = $('#sync-list-search', overlay);
+    var limit = SYNC_PAGE_SIZE;
+    var filter = 'all';
+    var query = '';
+    function matched() {
+      var q = query.trim().toLowerCase();
+      return sorted.filter(function (it) {
+        if (filter !== 'all' && it.action !== filter) return false;
+        if (!q) return true;
+        var rec = it.record || {};
+        var hay = [displayName(rec), rec.gameName, rec.customName, platformLabel(rec.platform), rec.platform, rec.gameId].join(' ').toLowerCase();
+        return hay.indexOf(q) >= 0;
+      });
+    }
+    function render() {
+      var rows = matched();
+      var shown = rows.slice(0, limit);
+      listEl.innerHTML = shown.length ? shown.map(syncRowHtml).join('') : '<div class="sync-empty">没有匹配的记录</div>';
+      infoEl.textContent = '匹配 ' + rows.length + ' 条' + (rows.length > shown.length ? '，当前显示前 ' + shown.length + ' 条' : '') +
+        (rows.length ? '；列表在固定高度区域内滚动，窗口不会变长，底部按钮始终可见' : '') +
+        (sorted.length > SYNC_PAGE_SIZE ? '（每页最多渲染 ' + SYNC_PAGE_SIZE + ' 条，可继续加载或筛选）' : '');
+      var remaining = rows.length - shown.length;
+      if (remaining > 0) {
+        moreEl.hidden = false;
+        moreEl.textContent = '再显示 ' + Math.min(SYNC_PAGE_SIZE, remaining) + ' 条（剩余 ' + remaining + ' 条）';
+      } else {
+        moreEl.hidden = true;
+      }
+    }
+    $$('[data-sync-filter]', overlay).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        filter = btn.getAttribute('data-sync-filter') || 'all';
+        limit = SYNC_PAGE_SIZE;
+        $$('[data-sync-filter]', overlay).forEach(function (b) { b.classList.toggle('active', b === btn); });
+        render();
+      });
+    });
+    searchEl.addEventListener('input', function () {
+      query = searchEl.value || '';
+      limit = SYNC_PAGE_SIZE;
+      render();
+    });
+    moreEl.addEventListener('click', function () {
+      limit += SYNC_PAGE_SIZE;
+      render();
+    });
+    render();
+  }
+
   // 从 PxPal 拉取到本软件的增量预览
   function openSyncPullPreview(res) {
-    var items = Array.isArray(res.items) ? res.items : [];
+    var items = Array.isArray(res.items) ? res.items.map(function (it) {
+      return { action: it.action === 'update' ? 'update' : 'add', record: it.record || {}, changes: it.changes || [] };
+    }) : [];
     var addCount = res.toAddCount || 0;
     var updCount = res.toUpdateCount || 0;
     var keepCount = res.keepLocalCount || 0;
+    var changeCount = items.reduce(function (n, it) { return n + (it.action === 'update' && it.changes ? it.changes.length : 0); }, 0);
     var summary =
       '<div class="sync-summary">' +
       '<div class="sync-stat"><span>本地记录</span><strong>' + res.localCount + '</strong></div>' +
       '<div class="sync-stat"><span>PxPal 现有</span><strong>' + res.remoteCount + '</strong></div>' +
-      '<div class="sync-stat accent"><span>将新增到本软件</span><strong>' + addCount + '</strong></div>' +
+      '<div class="sync-stat accent"><span>本次将写入</span><strong>' + (addCount + updCount) + '</strong></div>' +
       '</div>';
-    var info = '<p class="form-hint" style="margin-top:12px">将更新本地：' + updCount + ' 条；本地独有（保留不删除）：' + keepCount + ' 条</p>';
+    var info = '<p class="form-hint" style="margin-top:12px">将新增：' + addCount + ' 条；将修改本地：' + updCount + ' 条；本地独有（保留不删除）：' + keepCount + ' 条' +
+      (updCount ? '。修改记录逐字段列出「修改前 → 修改后」（共 ' + changeCount + ' 项字段变更）' : '') + '</p>';
     var header = '<div class="modal-head"><h3>同步预览（PxPal → 本软件）</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>';
     if (!items.length) {
       openModal(header + summary + info +
-        '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增或更新的记录。</p>' +
+        '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增或修改的记录。</p>' +
         '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
         { size: 'narrow' });
       return;
     }
-    var rows = items.map(function (it) {
-      var rec = it.record || {};
-      var tag = it.action === 'update' ? '<span class="sync-tag update">更新</span>' : '<span class="sync-tag add">新增</span>';
-      return '<div class="sync-row pull-row">' + tag + coverStageHTML(rec, 'sync-cover') +
-        '<div class="sync-row-main"><div class="sync-row-name">' + esc(displayName(rec)) + '</div>' +
-        '<div class="sync-row-sub">' + esc(platformLabel(rec.platform)) + (rec.gameId ? ' · ID ' + esc(rec.gameId) : '') + '</div></div>' +
-        '<div class="sync-row-price">' + esc(fmtMoney(purchaseLocal(rec))) + '</div></div>';
-    }).join('');
-    var overlay = openModal(header + summary + info +
-      '<div class="sync-list" aria-label="待同步到本地的记录列表">' + rows + '</div>' +
-      '<div class="import-warn">确认后会把这些记录写入本软件：<b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条更新</b>（以 PxPal 数据为准，本地匹配到的记录会被覆盖更新）；本地独有的 ' + keepCount + ' 条记录保留不删除。写入前会自动备份当前本地数据到 <code>backups/</code>。</div>' +
+    var overlay = openModal(header +
+      '<div class="sync-body">' + summary + info +
+      syncListSection(items) +
+      '<div class="import-warn">确认后会把这些记录写入本软件：<b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条修改</b>（以 PxPal 数据为准，本地匹配到的记录会被覆盖更新）；本地独有的 ' + keepCount + ' 条记录保留不删除。写入前会自动备份当前本地数据到 <code>backups/</code>。</div>' +
       '<p class="form-error" id="sync-pull-error" role="alert"></p>' +
+      '</div>' +
       '<div class="modal-actions">' +
       '<button type="button" class="btn" data-close>取消</button>' +
-      '<button type="button" class="btn primary" id="sync-pull-apply-btn">确认拉取（新增 ' + addCount + ' / 更新 ' + updCount + '）</button>' +
+      '<button type="button" class="btn primary" id="sync-pull-apply-btn">确认拉取（新增 ' + addCount + ' / 修改 ' + updCount + '）</button>' +
       '</div>',
-      { size: 'narrow' }
+      { size: 'narrow sync-modal' }
     );
+    mountSyncList(overlay, items);
     var btn = $('#sync-pull-apply-btn', overlay);
     var errEl = $('#sync-pull-error', overlay);
     btn.addEventListener('click', async function () {
@@ -1575,49 +1768,60 @@
         var res2 = await api('/api/sync/pull/apply', { method: 'POST' });
         closeModal();
         await reloadRecords();
-        toast('同步完成：新增 ' + res2.added + ' 条、更新 ' + res2.updated + ' 条，本地保留 ' + res2.kept + ' 条', 'ok');
+        toast('同步完成：新增 ' + res2.added + ' 条、修改 ' + res2.updated + ' 条，本地保留 ' + res2.kept + ' 条', 'ok');
       } catch (err) {
         errEl.textContent = (err && err.message) || '同步失败';
         btn.disabled = false;
-        btn.textContent = '确认拉取（新增 ' + addCount + ' / 更新 ' + updCount + '）';
+        btn.textContent = '确认拉取（新增 ' + addCount + ' / 修改 ' + updCount + '）';
       }
     });
   }
 
   function openSyncPreview(res) {
-    var items = Array.isArray(res.toAdd) ? res.toAdd : [];
+    var addItems = (Array.isArray(res.toAdd) ? res.toAdd : []).map(function (rec) {
+      return { action: 'add', record: rec, changes: [] };
+    });
+    var updateItems = (Array.isArray(res.toUpdate) ? res.toUpdate : []).map(function (it) {
+      // 兼容旧接口：toUpdate 之前直接是记录；新接口是 {record, changes}
+      if (it && it.record) return { action: 'update', record: it.record, changes: it.changes || [] };
+      return { action: 'update', record: it || {}, changes: [] };
+    });
+    var listItems = updateItems.concat(addItems);
+    var changeCount = updateItems.reduce(function (n, it) { return n + (it.changes ? it.changes.length : 0); }, 0);
+    var addCount = res.toAddCount || 0;
+    var updCount = res.toUpdateCount || 0;
+    var total = addCount + updCount;
     var summary =
       '<div class="sync-summary">' +
       '<div class="sync-stat"><span>本地记录</span><strong>' + res.localCount + '</strong></div>' +
       '<div class="sync-stat"><span>PxPal 现有</span><strong>' + res.remoteCount + '</strong></div>' +
-      '<div class="sync-stat accent"><span>本次将新增</span><strong>' + res.toAddCount + '</strong></div>' +
+      '<div class="sync-stat accent"><span>本次将写入</span><strong>' + total + '</strong></div>' +
       '</div>';
-    var info = '<p class="form-hint" style="margin-top:12px">已存在（跳过）：' + res.existingCount + ' 条' +
-      (res.remoteOnlyCount ? '；PxPal 上多出（本软件没有，不处理）：' + res.remoteOnlyCount + ' 条' : '') + '</p>';
+    var info = '<p class="form-hint" style="margin-top:12px">将新增到 PxPal：<b>' + addCount + '</b> 条；将修改 PxPal 已有记录：<b>' + updCount + '</b> 条' +
+      '；已一致（跳过）：' + res.existingCount + ' 条' +
+      (res.remoteOnlyCount ? '；PxPal 上多出（本软件没有，不处理）：' + res.remoteOnlyCount + ' 条' : '') +
+      (updCount ? '。修改记录逐字段列出「修改前 → 修改后」（共 ' + changeCount + ' 项字段变更）' : '') + '</p>';
     var header = '<div class="modal-head"><h3>同步预览（本软件 → PxPal）</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>';
-    if (!items.length) {
+    if (!total) {
       openModal(header + summary + info +
-        '<p class="confirm-text" style="margin-top:12px">没有需要新增的记录：本地记录 PxPal 上都已经有了。本次增量导入为 <b>0 条</b>。</p>' +
+        '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增或修改的记录。本次增量导入为 <b>0 条</b>。</p>' +
         '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
         { size: 'narrow' });
       return;
     }
-    var rows = items.map(function (rec) {
-      return '<div class="sync-row">' + coverStageHTML(rec, 'sync-cover') +
-        '<div class="sync-row-main"><div class="sync-row-name">' + esc(displayName(rec)) + '</div>' +
-        '<div class="sync-row-sub">' + esc(platformLabel(rec.platform)) + (rec.gameId ? ' · ID ' + esc(rec.gameId) : '') + '</div></div>' +
-        '<div class="sync-row-price">' + esc(fmtMoney(purchaseLocal(rec))) + '</div></div>';
-    }).join('');
-    var overlay = openModal(header + summary + info +
-      '<div class="sync-list" aria-label="待新增记录列表">' + rows + '</div>' +
-      '<div class="import-warn">确认后会把以上 <b>' + items.length + ' 条</b> 作为新记录写入 PxPal：只新增，不修改、不删除原站已有记录。写入内容取自本软件里的完整字段（未填写的按 PxPal 默认值补齐）。</div>' +
+    var overlay = openModal(header +
+      '<div class="sync-body">' + summary + info +
+      syncListSection(listItems) +
+      '<div class="import-warn">确认后会把以上 <b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条修改</b>写入 PxPal：新增记录会创建，已有记录会按本软件里的完整字段更新；不会删除 PxPal 上的记录。写入内容取自本软件里的完整字段（未填写的按 PxPal 默认值补齐）。</div>' +
       '<p class="form-error" id="sync-apply-error" role="alert"></p>' +
+      '</div>' +
       '<div class="modal-actions">' +
       '<button type="button" class="btn" data-close>取消</button>' +
-      '<button type="button" class="btn primary" id="sync-apply-btn">确认新增（' + items.length + ' 条）</button>' +
+      '<button type="button" class="btn primary" id="sync-apply-btn">确认同步（新增 ' + addCount + ' / 修改 ' + updCount + '）</button>' +
       '</div>',
-      { size: 'narrow' }
+      { size: 'narrow sync-modal' }
     );
+    mountSyncList(overlay, listItems);
     var btn = $('#sync-apply-btn', overlay);
     var errEl = $('#sync-apply-error', overlay);
     btn.addEventListener('click', async function () {
@@ -1630,12 +1834,12 @@
           openSyncResult(res2);
         } else {
           closeModal();
-          toast('同步完成：已新增 ' + res2.added + ' 条记录到 PxPal', 'ok');
+          toast('同步完成：已新增 ' + res2.added + ' 条、修改 ' + res2.updated + ' 条记录', 'ok');
         }
       } catch (err) {
         errEl.textContent = (err && err.message) || '同步失败';
         btn.disabled = false;
-        btn.textContent = '确认新增（' + items.length + ' 条）';
+        btn.textContent = '确认同步（新增 ' + addCount + ' / 修改 ' + updCount + '）';
       }
     });
   }
@@ -1643,20 +1847,359 @@
   function openSyncResult(res) {
     var failed = res.failed || [];
     var rows = failed.map(function (f) {
-      return '<li>' + esc(f.gameName) + '（' + esc(platformLabel(f.platform)) + '）：' + esc(f.error) + '</li>';
+      var tag = f.action === 'update' ? '<span class="sync-tag update">修改</span>' : '<span class="sync-tag add">新增</span>';
+      return '<li>' + tag + ' ' + esc(f.gameName) + '（' + esc(platformLabel(f.platform)) + '）：' + esc(f.error) + '</li>';
     }).join('');
     openModal(
       '<div class="modal-head"><h3>同步结果</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
       '<div class="sync-summary">' +
       '<div class="sync-stat accent"><span>成功新增</span><strong>' + res.added + '</strong></div>' +
+      '<div class="sync-stat accent"><span>成功修改</span><strong>' + res.updated + '</strong></div>' +
       '<div class="sync-stat"><span>失败</span><strong>' + failed.length + '</strong></div>' +
-      '<div class="sync-stat"><span>计划总数</span><strong>' + res.planned + '</strong></div>' +
       '</div>' +
-      '<div class="import-warn">有 ' + failed.length + ' 条没有同步成功。可以在 PxPal 里确认后，再点“同步到 PxPal”重新预览增量（已成功的不会重复新增）。</div>' +
+      '<p class="form-hint" style="margin-top:12px">计划总数：' + res.planned + ' 条</p>' +
+      '<div class="import-warn">有 ' + failed.length + ' 条没有同步成功。可以在 PxPal 里确认后，再点“从本软件同步到 PxPal”重新预览（已成功的不会重复写入）。</div>' +
       '<ul class="import-list">' + rows + '</ul>' +
       '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
       { size: 'narrow' }
     );
+  }
+
+  // ---------- AI 修改收藏 ----------
+  var AI_PRESETS = {
+    deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+    siliconflow: { label: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-V3' },
+    moonshot: { label: 'Moonshot（Kimi）', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+    ollama: { label: 'Ollama（本地）', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
+    custom: { label: '自定义', baseUrl: '', model: '' }
+  };
+  var AI_SEARCH_PROVIDERS = {
+    bing: 'Bing RSS（免 Key）',
+    tavily: 'Tavily（需 API Key）',
+    brave: 'Brave Search（需 API Key）',
+    searxng: 'SearXNG（填地址）'
+  };
+
+  function inferAIProvider(cfg) {
+    var p = String((cfg && cfg.provider) || '').toLowerCase();
+    if (AI_PRESETS[p]) return p;
+    var base = String((cfg && cfg.baseUrl) || '').replace(/\/+$/, '').toLowerCase();
+    for (var k in AI_PRESETS) {
+      if (k !== 'custom' && AI_PRESETS[k].baseUrl && AI_PRESETS[k].baseUrl.toLowerCase() === base) return k;
+    }
+    if ((cfg && cfg.baseUrl) || (cfg && cfg.model)) return 'custom';
+    return 'deepseek';
+  }
+
+  async function openAIDialog() {
+    var cfg = { provider: '', baseUrl: '', model: '', hasApiKey: false, configured: false };
+    try {
+      var loaded = await api('/api/ai/config');
+      if (loaded) cfg = Object.assign(cfg, loaded);
+    } catch (eCfg) { /* 配置读取失败时仍允许填写 */ }
+    var provider = inferAIProvider(cfg);
+    var preset = AI_PRESETS[provider] || AI_PRESETS.custom;
+    var baseUrl = cfg.baseUrl || (provider === 'custom' ? '' : preset.baseUrl || '');
+    var model = cfg.model || (provider === 'custom' ? '' : preset.model || '');
+    var visible = visibleRecords();
+    var total = state.records.length;
+    var preferredScope = (visible.length > 0 && visible.length < total) ? 'visible' : 'all';
+    var providerOptions = Object.keys(AI_PRESETS).map(function (k) {
+      return '<option value="' + k + '"' + (k === provider ? ' selected' : '') + '>' + esc(AI_PRESETS[k].label) + '</option>';
+    }).join('');
+    var webSearch = cfg.webSearch !== false;
+    var searchProvider = cfg.searchProvider || 'bing';
+    if (!AI_SEARCH_PROVIDERS[searchProvider]) searchProvider = 'bing';
+    var searchBaseUrl = cfg.searchBaseUrl || '';
+    var hasSearchKey = !!cfg.hasSearchApiKey;
+    var searchProviderOptions = Object.keys(AI_SEARCH_PROVIDERS).map(function (k) {
+      return '<option value="' + k + '"' + (k === searchProvider ? ' selected' : '') + '>' + esc(AI_SEARCH_PROVIDERS[k]) + '</option>';
+    }).join('');
+    var configuredText = cfg.configured ? '已配置' : '尚未配置';
+    var overlay = openModal(
+      '<div class="modal-head"><h3>AI 修改收藏</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
+      '<p class="form-hint">用自然语言描述要修改哪些游戏和字段；AI 只生成修改建议，确认预览后才会写入。不会直接同步到 PxPal。</p>' +
+      '<details class="ai-config" id="ai-config-box"' + (cfg.configured ? '' : ' open') + '>' +
+      '<summary>模型配置 <span class="ai-config-status" id="ai-config-status">' + esc(configuredText) + '</span></summary>' +
+      '<div class="row2">' +
+      '<div class="field"><label for="ai-provider">服务商</label><select class="input" id="ai-provider">' + providerOptions + '</select></div>' +
+      '<div class="field"><label for="ai-model">模型</label><input class="input" id="ai-model" autocomplete="off" placeholder="deepseek-chat" value="' + esc(model) + '"></div>' +
+      '</div>' +
+      '<div class="field"><label for="ai-base">API 地址</label><input class="input" id="ai-base" autocomplete="off" placeholder="https://api.deepseek.com/v1" value="' + esc(baseUrl) + '"></div>' +
+      '<div class="field"><label for="ai-key">API Key</label><input class="input" id="ai-key" type="password" autocomplete="new-password" placeholder="' + (cfg.hasApiKey ? '已保存；留空保持不变' : 'API Key（本地 Ollama 可留空）') + '"></div>' +
+      '<p class="form-hint" style="margin:0">API Key 只保存在本机 <code>pxpal-config.json</code>，不会回显到页面；只修改模型时可留空保持原 Key；切换服务商或 API 地址后需要重新填写 Key。</p>' +
+      (cfg.hasApiKey ? '<label class="check" style="margin-top:8px"><input type="checkbox" id="ai-clear-key"> 清除已保存的 API Key（例如改用本地 Ollama）</label>' : '') +
+      '</details>' +
+      '<details class="ai-config" id="ai-search-box"' + (webSearch ? ' open' : '') + '>' +
+      '<summary>联网搜索 <span class="ai-config-status" id="ai-search-status">' + (webSearch ? '已开启' : '已关闭') + '</span></summary>' +
+      '<label class="check"><input type="checkbox" id="ai-websearch"' + (webSearch ? ' checked' : '') + '> 启用联网搜索（需要时查询外部资料）</label>' +
+      '<div id="ai-search-fields"' + (webSearch ? '' : ' hidden') + '>' +
+      '<div class="row2">' +
+      '<div class="field"><label for="ai-search-provider">搜索服务</label><select class="input" id="ai-search-provider">' + searchProviderOptions + '</select></div>' +
+      '<div class="field" id="ai-search-key-field"><label for="ai-search-key">搜索 API Key</label><input class="input" id="ai-search-key" type="password" autocomplete="new-password" placeholder="' + (hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key') + '"></div>' +
+      '</div>' +
+      '<div class="field" id="ai-search-base-field"><label for="ai-search-base">SearXNG 地址</label><input class="input" id="ai-search-base" autocomplete="off" placeholder="http://127.0.0.1:8888" value="' + esc(searchBaseUrl) + '"></div>' +
+      '<p class="form-hint" style="margin:0">Bing RSS 不需要 Key（搜索质量受网络影响）；Tavily / Brave 需要 API Key；SearXNG 需要可访问且开启 JSON 输出的地址。模型判断需要外部资料时才搜索，搜索词会发送到所选搜索服务；搜索结果会作为参考资料，不会自动应用。</p>' +
+      '</div>' +
+      '</details>' +
+      '<div class="field"><label for="ai-scope">修改范围</label><select class="input" id="ai-scope">' +
+      '<option value="visible"' + (preferredScope === 'visible' ? ' selected' : '') + (visible.length ? '' : ' disabled') + '>当前显示（' + visible.length + ' 条）</option>' +
+      '<option value="all"' + (preferredScope === 'all' ? ' selected' : '') + '>全部收藏（' + total + ' 条）</option>' +
+      '</select></div>' +
+      '<div class="field"><label for="ai-prompt">修改需求</label><textarea class="input textarea ai-prompt" id="ai-prompt" rows="4" placeholder="例如：把所有 PS5 游戏的外盒成色改为「完美」；把《某某游戏》的购入价格改成 199。"></textarea></div>' +
+      '<p class="form-hint">一次最多处理 200 条记录；范围较大时可先用搜索、平台或状态筛选。AI 只能修改已有记录，不能新增或删除；所选记录（含备注）会发送到你配置的模型接口，请使用可信服务商。</p>' +
+      '<p class="form-hint" id="ai-autosave-status" style="margin:6px 0 0; min-height:18px"></p>' +
+      '<p class="form-error" id="ai-error" role="alert"></p>' +
+      '<div class="modal-actions">' +
+      '<button type="button" class="btn" id="ai-save-btn">保存设置</button>' +
+      '<button type="button" class="btn" data-close>取消</button>' +
+      '<button type="button" class="btn primary" id="ai-generate-btn">生成修改预览</button>' +
+      '</div>',
+      { size: 'medium' }
+    );
+    var providerEl = $('#ai-provider', overlay);
+    var baseEl = $('#ai-base', overlay);
+    var modelEl = $('#ai-model', overlay);
+    var keyEl = $('#ai-key', overlay);
+    var clearKeyEl = $('#ai-clear-key', overlay);
+    var scopeEl = $('#ai-scope', overlay);
+    var promptEl = $('#ai-prompt', overlay);
+    var errEl = $('#ai-error', overlay);
+    var btn = $('#ai-generate-btn', overlay);
+    var saveBtn = $('#ai-save-btn', overlay);
+    var configBox = $('#ai-config-box', overlay);
+    var webSearchEl = $('#ai-websearch', overlay);
+    var searchFieldsEl = $('#ai-search-fields', overlay);
+    var searchStatusEl = $('#ai-search-status', overlay);
+    var searchProviderEl = $('#ai-search-provider', overlay);
+    var searchKeyEl = $('#ai-search-key', overlay);
+    var searchKeyField = $('#ai-search-key-field', overlay);
+    var searchBaseEl = $('#ai-search-base', overlay);
+    var searchBaseField = $('#ai-search-base-field', overlay);
+    var initialSearchProvider = searchProvider;
+
+    function updateSearchUI() {
+      var enabled = webSearchEl.checked;
+      searchFieldsEl.hidden = !enabled;
+      searchStatusEl.textContent = enabled ? '已开启' : '已关闭';
+      var sp = searchProviderEl.value;
+      searchKeyField.hidden = !(sp === 'tavily' || sp === 'brave');
+      searchBaseField.hidden = sp !== 'searxng';
+    }
+    updateSearchUI();
+    webSearchEl.addEventListener('change', function () { updateSearchUI(); autoSaveAISettings(); });
+    searchProviderEl.addEventListener('change', function () {
+      if (searchProviderEl.value !== initialSearchProvider) {
+        searchKeyEl.value = '';
+        searchKeyEl.placeholder = '切换搜索服务后请重新填写 API Key';
+      } else {
+        searchKeyEl.placeholder = hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key';
+      }
+      updateSearchUI();
+      autoSaveAISettings();
+    });
+
+    function collectAIConfig() {
+      return {
+        provider: providerEl.value,
+        baseUrl: baseEl.value.trim(),
+        model: modelEl.value.trim(),
+        apiKey: keyEl.value.trim(),
+        clearApiKey: !!(clearKeyEl && clearKeyEl.checked),
+        webSearch: webSearchEl.checked,
+        searchProvider: searchProviderEl.value,
+        searchApiKey: searchKeyEl.value.trim(),
+        searchBaseUrl: searchBaseEl.value.trim()
+      };
+    }
+
+    // 保存到本机 pxpal-config.json；生成预览前也会自动调用一次。
+    async function saveAISettings() {
+      var payload = collectAIConfig();
+      var resp = await api('/api/ai/config', { method: 'POST', body: JSON.stringify(payload) });
+      cfg.hasApiKey = !!(resp && resp.hasApiKey);
+      cfg.hasSearchApiKey = !!(resp && resp.hasSearchApiKey);
+      hasSearchKey = cfg.hasSearchApiKey;
+      if (clearKeyEl && clearKeyEl.checked) {
+        clearKeyEl.checked = false;
+        keyEl.value = '';
+      }
+      keyEl.placeholder = cfg.hasApiKey ? '已保存；留空保持不变' : 'API Key（本地 Ollama 可留空）';
+      searchKeyEl.placeholder = hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key';
+      initialSearchProvider = searchProviderEl.value;
+      var statusEl = $('#ai-config-status', overlay);
+      if (statusEl && resp && resp.configured) statusEl.textContent = '已配置';
+      return resp;
+    }
+
+    var autoSaveTimer = null;
+    var autoSaveStatusEl = $('#ai-autosave-status', overlay);
+    async function autoSaveAISettings() {
+      if (btn.disabled || saveBtn.disabled) return;
+      try {
+        await saveAISettings();
+        if (autoSaveStatusEl) autoSaveStatusEl.textContent = '设置已自动保存到 pxpal-config.json';
+        errEl.textContent = '';
+      } catch (err) {
+        if (autoSaveStatusEl) autoSaveStatusEl.textContent = '';
+        errEl.textContent = (err && err.message) || '自动保存设置失败';
+      }
+    }
+    function scheduleAutoSave() {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(autoSaveAISettings, 700);
+    }
+
+    // API Key 填入后自动保存（防抖），失焦时也立即保存；搜索服务选择和联网开关立即保存。
+    [keyEl, searchKeyEl].forEach(function (el) {
+      el.addEventListener('input', scheduleAutoSave);
+      el.addEventListener('change', autoSaveAISettings);
+    });
+    searchBaseEl.addEventListener('input', scheduleAutoSave);
+    searchBaseEl.addEventListener('change', autoSaveAISettings);
+
+    providerEl.addEventListener('change', function () {
+      var p = AI_PRESETS[providerEl.value];
+      if (p && providerEl.value !== 'custom') {
+        baseEl.value = p.baseUrl;
+        modelEl.value = p.model;
+      }
+    });
+
+    saveBtn.addEventListener('click', async function () {
+      if (saveBtn.disabled) return;
+      errEl.textContent = '';
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中…';
+      try {
+        await saveAISettings();
+        toast('设置已保存到 pxpal-config.json', 'ok');
+      } catch (err) {
+        errEl.textContent = (err && err.message) || '保存设置失败';
+      }
+      saveBtn.disabled = false;
+      saveBtn.textContent = '保存设置';
+    });
+
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      var baseUrl = baseEl.value.trim();
+      var model = modelEl.value.trim();
+      var prompt = promptEl.value.trim();
+      var webSearch = webSearchEl.checked;
+      var searchProvider = searchProviderEl.value;
+      var searchKey = searchKeyEl.value.trim();
+      var searchBase = searchBaseEl.value.trim();
+      if (!baseUrl) { errEl.textContent = '请填写 API 地址'; baseEl.focus(); return; }
+      if (!model) { errEl.textContent = '请填写模型名称'; modelEl.focus(); return; }
+      if (!prompt) { errEl.textContent = '请填写修改需求'; promptEl.focus(); return; }
+      if (webSearch) {
+        if ((searchProvider === 'tavily' || searchProvider === 'brave') && !searchKey && !(hasSearchKey && searchProvider === initialSearchProvider)) {
+          errEl.textContent = '请填写搜索 API Key'; searchKeyEl.focus(); return;
+        }
+        if (searchProvider === 'searxng' && !searchBase) {
+          errEl.textContent = '请填写 SearXNG 服务地址'; searchBaseEl.focus(); return;
+        }
+      }
+      var recordIds = null;
+      if (scopeEl.value === 'visible') {
+        recordIds = visibleRecords().map(function (r) { return r.id; });
+        if (!recordIds.length) { errEl.textContent = '当前显示范围内没有记录，请调整筛选或选择「全部收藏」'; return; }
+      }
+      errEl.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'AI 正在分析…';
+      try {
+        await saveAISettings();
+        var payload = { prompt: prompt };
+        if (recordIds !== null) payload.recordIds = recordIds;
+        var res = await api('/api/ai/preview', { method: 'POST', body: JSON.stringify(payload) });
+        openAIPreview(res);
+      } catch (err) {
+        if (err && err.code === 'ai-not-configured') configBox.open = true;
+        errEl.textContent = (err && err.message) || 'AI 请求失败';
+        btn.disabled = false;
+        btn.textContent = '生成修改预览';
+      }
+    });
+    setTimeout(function () { try { promptEl.focus({ preventScroll: true }); } catch (e) { promptEl.focus(); } }, 60);
+  }
+
+  function aiSearchBlockHtml(res) {
+    var queries = Array.isArray(res.searchQueries) ? res.searchQueries : [];
+    var sources = Array.isArray(res.searchSources) ? res.searchSources : [];
+    var warning = res.searchWarning || '';
+    var out = '';
+    if (queries.length) {
+      var rows = sources.map(function (src) {
+        return '<li><b>' + esc(src.title || '') + '</b><span class="ai-source-url">' + esc(src.url || '') + '</span></li>';
+      }).join('');
+      out += '<details class="ai-sources"><summary>已联网搜索：' + queries.length + ' 个查询，' + (res.searchResultCount || 0) + ' 条结果</summary>' +
+        '<p class="form-hint">查询：' + esc(queries.join('；')) + '</p>' +
+        (rows ? '<ul class="ai-source-list">' + rows + '</ul>' : '') + '</details>';
+    }
+    if (warning) out += '<p class="form-hint ai-search-warning">联网搜索提示：' + esc(warning) + '</p>';
+    return out;
+  }
+
+  function openAIPreview(res) {
+    var items = (Array.isArray(res.items) ? res.items : []).map(function (it) {
+      if (it && it.record) return { action: 'update', record: it.record, changes: it.changes || [] };
+      return { action: 'update', record: it || {}, changes: [] };
+    });
+    var updateCount = res.updateCount || items.length;
+    var fieldCount = res.fieldChangeCount || 0;
+    var summary =
+      '<div class="sync-summary">' +
+      '<div class="sync-stat"><span>参与记录</span><strong>' + (res.scopeCount || updateCount) + '</strong></div>' +
+      '<div class="sync-stat accent"><span>将修改</span><strong>' + updateCount + '</strong></div>' +
+      '<div class="sync-stat"><span>字段变更</span><strong>' + fieldCount + '</strong></div>' +
+      '</div>';
+    var aiSummary = res.summary
+      ? '<div class="ai-summary"><b>AI 说明</b>' + esc(res.summary) + '</div>'
+      : '';
+    var modelHint = res.model ? '<p class="form-hint" style="margin-top:10px">模型：' + esc(res.model) + '</p>' : '';
+    var searchBlock = aiSearchBlockHtml(res);
+    var header = '<div class="modal-head"><h3>AI 修改预览</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>';
+    if (!items.length) {
+      openModal(header + summary + aiSummary + modelHint + searchBlock +
+        '<p class="confirm-text" style="margin-top:12px">没有需要修改的记录。</p>' +
+        '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
+        { size: 'medium' });
+      return;
+    }
+    var overlay = openModal(header +
+      '<div class="sync-body">' + summary + aiSummary + modelHint + searchBlock +
+      syncListSection(items) +
+      '<div class="import-warn">以上修改由 AI 生成，确认后写入本机收藏数据（写入前自动备份）；不会自动同步到 PxPal，之后可在同步预览中再推送。</div>' +
+      '<p class="form-error" id="ai-apply-error" role="alert"></p>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+      '<button type="button" class="btn" data-close>取消</button>' +
+      '<button type="button" class="btn primary" id="ai-apply-btn">应用修改（' + updateCount + ' 条）</button>' +
+      '</div>',
+      { size: 'medium sync-modal' }
+    );
+    mountSyncList(overlay, items);
+    var btn = $('#ai-apply-btn', overlay);
+    var errEl = $('#ai-apply-error', overlay);
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '正在应用…';
+      errEl.textContent = '';
+      try {
+        var res2 = await api('/api/ai/apply', { method: 'POST' });
+        closeModal();
+        await reloadRecords();
+        toast('AI 修改完成：已修改 ' + res2.updated + ' 条记录（写入前已自动备份）', 'ok');
+      } catch (err) {
+        errEl.textContent = (err && err.message) || '应用修改失败';
+        btn.textContent = '预览已失效，请重新生成';
+      }
+    });
   }
 
   // ---------- 导出 / 导入 ----------
@@ -1824,6 +2367,7 @@
     $('#btn-import').addEventListener('click', function () { fileInput.click(); });
     $('#empty-sync').addEventListener('click', openSyncDialog);
     $('#btn-sync').addEventListener('click', openSyncDialog);
+    $('#btn-ai').addEventListener('click', openAIDialog);
     $('#btn-add').addEventListener('click', openAddSearch);
     $('#empty-add').addEventListener('click', openAddSearch);
     $('#empty-clear').addEventListener('click', function () {

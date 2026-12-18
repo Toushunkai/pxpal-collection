@@ -22,7 +22,9 @@ import (
 // 其中 gameId / gameName / gameIconUrl / platform / purchasePrice 是新增到 PxPal 的必需字段，
 // 其余字段与 PxPal 网页端“添加实体盘”表单一致，用于补全本地详情与同步到 PxPal。
 type Record struct {
-	ID                   string   `json:"id,omitempty"`
+	ID string `json:"id,omitempty"`
+	// PxPalID 是对应远端 PxPal 实体盘的 id，仅用于双向同步定位；不会发送给 PxPal。
+	PxPalID              string   `json:"pxpalId,omitempty"`
 	GameID               string   `json:"gameId"`
 	GameName             string   `json:"gameName"`
 	GameIconURL          string   `json:"gameIconUrl,omitempty"`
@@ -105,9 +107,10 @@ var enumDefaults = map[string]string{
 // ---------- meta 标签（用于 CSV 与前端服务） ----------
 
 var (
-	metaLabelsMu sync.RWMutex
-	metaLabels   = map[string]map[string]string{}
-	metaLocalCur = localCurrencyFallback
+	metaLabelsMu   sync.RWMutex
+	metaLabels     = map[string]map[string]string{}
+	metaCurrencies []string
+	metaLocalCur   = localCurrencyFallback
 )
 
 func localCurrency() string {
@@ -160,8 +163,17 @@ func setMetaLabels(raw []byte) {
 			labels[key] = group
 		}
 	}
+	currencies := make([]string, 0)
+	if list, ok := m["currencies"].([]any); ok {
+		for _, item := range list {
+			if c, ok := valueToString(item); ok && strings.TrimSpace(c) != "" {
+				currencies = append(currencies, strings.ToUpper(strings.TrimSpace(c)))
+			}
+		}
+	}
 	metaLabelsMu.Lock()
 	metaLabels = labels
+	metaCurrencies = currencies
 	if s, ok := m["localCurrency"].(string); ok && strings.TrimSpace(s) != "" {
 		metaLocalCur = strings.TrimSpace(s)
 	}
@@ -177,6 +189,29 @@ func labelOf(group, value string) string {
 		}
 	}
 	return value
+}
+
+func metaHasValue(group, value string) bool {
+	metaLabelsMu.RLock()
+	defer metaLabelsMu.RUnlock()
+	g, ok := metaLabels[group]
+	if !ok {
+		return false
+	}
+	_, ok = g[value]
+	return ok
+}
+
+func currencyHasValue(value string) bool {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	metaLabelsMu.RLock()
+	defer metaLabelsMu.RUnlock()
+	for _, c := range metaCurrencies {
+		if strings.EqualFold(c, value) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------- 字段提取与校验 ----------
@@ -355,6 +390,11 @@ func applyDefaults(rec *Record) {
 	if rec.PriceCurrency == "" {
 		rec.PriceCurrency = localCurrency()
 	}
+	// PxPal 对本币记录也会返回 localizedPrice（等于 purchasePrice），
+	// 但本软件的“本币价格”只用于外币购买；本币时必须清空，避免同步时出现假差异。
+	if strings.EqualFold(rec.PriceCurrency, localCurrency()) {
+		rec.LocalizedPrice = ""
+	}
 	if rec.AdditionalCosts == "" {
 		rec.AdditionalCosts = "0"
 	}
@@ -369,6 +409,14 @@ func applyDefaults(rec *Record) {
 		rec.SoldLocalizedPrice = ""
 		rec.SoldTo = ""
 		rec.SoldNotes = ""
+	} else {
+		soldCur := rec.SoldSelectedCurrency
+		if soldCur == "" {
+			soldCur = localCurrency()
+		}
+		if strings.EqualFold(soldCur, localCurrency()) {
+			rec.SoldLocalizedPrice = ""
+		}
 	}
 	if !rec.IsLentOut {
 		rec.LentToName = ""
@@ -378,7 +426,7 @@ func applyDefaults(rec *Record) {
 
 // parseRecordsJSON 解析导入文件或本软件数据文件。
 // 支持：纯数组、{records:[...]}、{disks:[...]}。
-func parseRecordsJSON(data []byte) ([]Record, error) {
+func parseRecordsJSON(data []byte, preservePxPalID bool) ([]Record, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, verr("文件内容为空")
 	}
@@ -415,6 +463,9 @@ func parseRecordsJSON(data []byte) ([]Record, error) {
 		if err != nil {
 			return nil, verr("第 %d 条记录：%v", i+1, err)
 		}
+		if preservePxPalID {
+			rec.PxPalID = pickString(m, "pxpalId")
+		}
 		id := newRecordID()
 		for seen[id] {
 			id = newRecordID()
@@ -446,7 +497,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	st := &Store{path: path}
 	if b, err := os.ReadFile(path); err == nil {
-		recs, perr := parseRecordsJSON(b)
+		recs, perr := parseRecordsJSON(b, true)
 		if perr != nil {
 			return nil, fmt.Errorf("数据文件 %s 解析失败：%w", path, perr)
 		}
@@ -538,12 +589,44 @@ func (s *Store) Update(id string, fields map[string]any) (Record, error) {
 	}
 	rec.ID = id
 	old := s.records[idx]
+	rec.PxPalID = old.PxPalID // 编辑本地信息时保留与 PxPal 远端记录的对应关系
 	s.records[idx] = rec
 	if err := s.saveLocked(); err != nil {
 		s.records[idx] = old
 		return Record{}, err
 	}
 	return rec, nil
+}
+
+// SetPxPalID 记录本地记录对应的 PxPal 远端 id。仅用于同步定位，不改变收藏内容。
+// 找不到记录或 remoteID 为空时返回 false；写盘失败会回滚并返回错误。
+func (s *Store) SetPxPalID(localID, remoteID string) (bool, error) {
+	remoteID = strings.TrimSpace(remoteID)
+	if strings.TrimSpace(localID) == "" || remoteID == "" {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, r := range s.records {
+		if r.ID == localID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false, nil
+	}
+	if s.records[idx].PxPalID == remoteID {
+		return true, nil
+	}
+	old := s.records[idx]
+	s.records[idx].PxPalID = remoteID
+	if err := s.saveLocked(); err != nil {
+		s.records[idx] = old
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Store) Delete(id string) error {
@@ -570,7 +653,7 @@ func (s *Store) Delete(id string) error {
 
 // Import 用导入文件的内容整体替换当前数据，替换前自动备份。
 func (s *Store) Import(data []byte) (int, string, error) {
-	recs, err := parseRecordsJSON(data)
+	recs, err := parseRecordsJSON(data, false)
 	if err != nil {
 		return 0, "", err
 	}
@@ -745,7 +828,8 @@ func (s *Store) ExportJSON() ([]byte, error) {
 		Records:        make([]Record, 0, len(recs)),
 	}
 	for _, r := range recs {
-		r.ID = "" // 导出不含内部 id
+		r.ID = ""      // 导出不含内部 id
+		r.PxPalID = "" // 远端映射只保存在本机数据文件，不随导入导出迁移
 		out.Records = append(out.Records, r)
 	}
 	var buf bytes.Buffer

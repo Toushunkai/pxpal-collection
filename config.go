@@ -32,11 +32,32 @@ type pxpalSettings struct {
 	BaseURL string `json:"baseUrl,omitempty"`
 }
 
+// aiSettings 是 OpenAI 兼容大模型的本地配置。APIKey 只保存在本机 0600 配置文件中，不会回显给前端。
+type aiSettings struct {
+	Provider       string `json:"provider,omitempty"`
+	BaseURL        string `json:"baseUrl,omitempty"`
+	APIKey         string `json:"apiKey,omitempty"`
+	Model          string `json:"model,omitempty"`
+	WebSearch      *bool  `json:"webSearch,omitempty"`
+	SearchProvider string `json:"searchProvider,omitempty"`
+	SearchAPIKey   string `json:"searchApiKey,omitempty"`
+	SearchBaseURL  string `json:"searchBaseUrl,omitempty"`
+}
+
+// webSearchEnabled 默认开启联网搜索；旧配置里没有 webSearch 字段时也视为开启。
+func (s aiSettings) webSearchEnabled() bool {
+	if s.WebSearch == nil {
+		return true
+	}
+	return *s.WebSearch
+}
+
 // appConfig 是本地唯一的配置文件（pxpal-config.json），保存窗口大小、PxPal 地址和直连 IGDB 的设置。
 type appConfig struct {
 	Window windowSize    `json:"window"`
 	IGDB   igdbSettings  `json:"igdb"`
 	PxPal  pxpalSettings `json:"pxpal"`
+	AI     aiSettings    `json:"ai"`
 }
 
 var configMu sync.Mutex
@@ -68,6 +89,7 @@ func readConfigLocked(dataPath string) appConfig {
 			}
 			cfg.IGDB = loaded.IGDB
 			cfg.PxPal = loaded.PxPal
+			cfg.AI = loaded.AI
 		}
 		return cfg
 	}
@@ -139,6 +161,27 @@ func saveIGDBConfig(dataPath string, settings igdbSettings) error {
 	defer configMu.Unlock()
 	cfg := readConfigLocked(dataPath)
 	cfg.IGDB = settings
+	return writeConfigLocked(dataPath, cfg)
+}
+
+func loadAIConfig(dataPath string) aiSettings {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return readConfigLocked(dataPath).AI
+}
+
+func saveAIConfig(dataPath string, settings aiSettings) error {
+	settings.Provider = strings.TrimSpace(settings.Provider)
+	settings.BaseURL = strings.TrimSpace(settings.BaseURL)
+	settings.APIKey = strings.TrimSpace(settings.APIKey)
+	settings.Model = strings.TrimSpace(settings.Model)
+	settings.SearchProvider = strings.TrimSpace(settings.SearchProvider)
+	settings.SearchAPIKey = strings.TrimSpace(settings.SearchAPIKey)
+	settings.SearchBaseURL = strings.TrimSpace(settings.SearchBaseURL)
+	configMu.Lock()
+	defer configMu.Unlock()
+	cfg := readConfigLocked(dataPath)
+	cfg.AI = settings
 	return writeConfigLocked(dataPath, cfg)
 }
 

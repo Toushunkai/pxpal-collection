@@ -38,10 +38,26 @@ type remoteAuth struct {
 	At      time.Time
 }
 
+// syncItem 是一条待写入 PxPal 的操作（新增或更新一条已有记录）。
+type syncItem struct {
+	Action   string // add | update
+	LocalID  string
+	RemoteID string
+	Record   Record
+	Changes  []fieldChange
+}
+
+// syncMapping 记录本地记录与 PxPal 远端记录 id 的对应关系。
+type syncMapping struct {
+	LocalID  string
+	RemoteID string
+}
+
 type syncSession struct {
 	BaseURL   string
 	Token     string
-	Plan      []Record
+	Plan      []syncItem
+	Matches   []syncMapping
 	CreatedAt time.Time
 }
 
@@ -195,108 +211,16 @@ func (m *syncManager) login(baseURL, pin string) (string, error) {
 	return j.Token, nil
 }
 
-type remoteDisk struct {
-	GameID   string
-	GameName string
-	Platform string
-}
-
-func parseRemoteDisks(body []byte) ([]remoteDisk, error) {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
+// pickPxPalID 从 PxPal 原始实体盘对象中读取远端 id。
+// PxPal 不同版本可能使用 id / _id / diskId，统一兼容。
+func pickPxPalID(m map[string]any) string {
+	if id := pickString(m, "id", "_id", "diskId", "pxpalId"); id != "" {
+		return id
 	}
-	list, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("返回格式不是数组")
+	if disk, ok := m["disk"].(map[string]any); ok {
+		return pickString(disk, "id", "_id", "diskId", "pxpalId")
 	}
-	out := make([]remoteDisk, 0, len(list))
-	for _, it := range list {
-		m, ok := it.(map[string]any)
-		if !ok {
-			continue
-		}
-		out = append(out, remoteDisk{
-			GameID:   pickString(m, "gameId"),
-			GameName: pickString(m, "gameName", "displayName", "customName"),
-			Platform: pickString(m, "platform"),
-		})
-	}
-	return out, nil
-}
-
-func (m *syncManager) fetchDisks(baseURL, token string) ([]remoteDisk, error) {
-	st, b, err := m.call(http.MethodGet, baseURL+"/api/disks", token, nil)
-	if err != nil {
-		return nil, verr("无法读取 PxPal 收藏列表（%v）", err)
-	}
-	if st == http.StatusUnauthorized {
-		return nil, verr("PxPal 登录已失效，请重新填写 PIN")
-	}
-	if st < 200 || st >= 300 {
-		return nil, verr("读取 PxPal 收藏失败：%s", remoteErrMessage(st, b))
-	}
-	disks, err := parseRemoteDisks(b)
-	if err != nil {
-		return nil, verr("PxPal 返回的收藏列表格式异常")
-	}
-	return disks, nil
-}
-
-// planIncremental 计算本地比 PxPal 多出的记录。
-// 匹配规则：同一平台下，先按游戏 ID 匹配，再按游戏名匹配；按数量消耗，支持同一游戏的重复副本。
-// 远程多出的记录不处理；本地已存在的记录跳过。
-func planIncremental(local []Record, remote []remoteDisk) (toAdd []Record, existing int, remoteOnly int) {
-	matched := make([]bool, len(remote))
-	samePlatform := func(a, b string) bool {
-		return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
-	}
-	for _, rec := range local {
-		found := false
-		// 第一轮：游戏 ID 相同（且平台相同）
-		if strings.TrimSpace(rec.GameID) != "" {
-			for i := range remote {
-				if matched[i] || !samePlatform(rec.Platform, remote[i].Platform) {
-					continue
-				}
-				rid := strings.TrimSpace(remote[i].GameID)
-				if rid != "" && rid == strings.TrimSpace(rec.GameID) {
-					matched[i] = true
-					found = true
-					break
-				}
-			}
-		}
-		// 第二轮：游戏名相同（兼容本地没填 gameId 的记录）
-		if !found {
-			lname := strings.ToLower(strings.TrimSpace(rec.GameName))
-			if lname != "" {
-				for i := range remote {
-					if matched[i] || !samePlatform(rec.Platform, remote[i].Platform) {
-						continue
-					}
-					if strings.ToLower(strings.TrimSpace(remote[i].GameName)) == lname {
-						matched[i] = true
-						found = true
-						break
-					}
-				}
-			}
-		}
-		if found {
-			existing++
-		} else {
-			toAdd = append(toAdd, rec)
-		}
-	}
-	for _, m := range matched {
-		if !m {
-			remoteOnly++
-		}
-	}
-	return toAdd, existing, remoteOnly
+	return ""
 }
 
 // nilIfEmpty 把空字符串转成 nil（PxPal 接口用 null 表示未填写）。
@@ -444,53 +368,204 @@ func (m *syncManager) fetchDiskRecords(baseURL, token string) ([]Record, error) 
 		if err != nil {
 			return nil, verr("PxPal 第 %d 条记录解析失败：%v", i+1, err)
 		}
+		rec.PxPalID = pickPxPalID(mm)
 		out = append(out, rec)
 	}
 	return out, nil
 }
 
-type pullItem struct {
-	Action string
-	Record Record
+// updateRemoteDisk 更新 PxPal 中已有的一条实体盘。
+// PxPal 使用 PATCH；若某个版本只接受 PUT / POST 更新，则自动回退。
+func (m *syncManager) updateRemoteDisk(baseURL, token, remoteID string, rec Record) (int, []byte, error) {
+	remoteID = strings.TrimSpace(remoteID)
+	if remoteID == "" {
+		return 0, nil, fmt.Errorf("PxPal 未返回该记录 ID，无法更新")
+	}
+	u := baseURL + "/api/disks/" + url.PathEscape(remoteID)
+	attempts := []string{http.MethodPatch, http.MethodPut, http.MethodPost}
+	var lastStatus int
+	var lastBody []byte
+	for _, method := range attempts {
+		st, b, err := m.call(method, u, token, buildRemoteAddPayload(rec))
+		if err != nil {
+			return 0, nil, err
+		}
+		if st >= 200 && st < 300 {
+			return st, b, nil
+		}
+		lastStatus, lastBody = st, b
+		// 只有“路由不存在 / 方法不支持”才尝试下一种写法；
+		// 参数校验失败、登录失效等直接返回，避免误写。
+		if st != http.StatusNotFound && st != http.StatusMethodNotAllowed && st != http.StatusNotImplemented {
+			return st, b, nil
+		}
+	}
+	return lastStatus, lastBody, nil
 }
 
-func findRemoteMatch(localRec Record, remote []Record, matched []bool) int {
-	plat := strings.TrimSpace(localRec.Platform)
-	if gid := strings.TrimSpace(localRec.GameID); gid != "" {
-		for j := range remote {
-			if matched[j] {
-				continue
+// extractRemoteID 从 PxPal 新增 / 更新接口的返回体中提取实体盘 id。
+// 兼容 {id:...}、{disk:{id:...}}、{record:{id:...}}、{data:{...}} 等常见返回结构。
+func extractRemoteID(body []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return ""
+	}
+	var walk func(any, int) string
+	walk = func(x any, depth int) string {
+		if depth > 4 {
+			return ""
+		}
+		m, ok := x.(map[string]any)
+		if !ok {
+			return ""
+		}
+		if id := pickString(m, "id", "_id", "diskId"); id != "" {
+			return id
+		}
+		for _, k := range []string{"disk", "record", "data"} {
+			if child, ok := m[k]; ok {
+				if id := walk(child, depth+1); id != "" {
+					return id
+				}
 			}
-			if strings.EqualFold(strings.TrimSpace(remote[j].Platform), plat) && strings.TrimSpace(remote[j].GameID) == gid {
-				return j
+		}
+		return ""
+	}
+	return walk(v, 0)
+}
+
+type pullItem struct {
+	Action  string
+	Record  Record
+	Changes []fieldChange
+}
+
+// matchRecords 返回每条本地记录匹配到的远端记录下标；未匹配为 -1。
+//  1. 已有 PxPalID 的记录严格按 id 匹配；
+//  2. 旧数据没有 id 时，按同平台 + 游戏 ID，再按同平台 + 游戏名匹配；
+//  3. 仍未匹配的旧数据，若游戏 ID（或游戏名）在未匹配远端中唯一，则放宽平台匹配，
+//     兼容旧版本中用户修改过平台、但本地尚未保存远端 id 的情况。
+func matchRecords(local, remote []Record) []int {
+	out := make([]int, len(local))
+	for i := range out {
+		out[i] = -1
+	}
+	used := make([]bool, len(remote))
+	samePlatform := func(a, b string) bool {
+		return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+	}
+
+	// 先认领已经保存了远端 id 的记录，避免旧数据把它们的目标占用掉。
+	for i := range local {
+		pxid := strings.TrimSpace(local[i].PxPalID)
+		if pxid == "" {
+			continue
+		}
+		for j := range remote {
+			if !used[j] && strings.TrimSpace(remote[j].PxPalID) == pxid {
+				out[i] = j
+				used[j] = true
+				break
 			}
 		}
 	}
-	lname := strings.ToLower(strings.TrimSpace(localRec.GameName))
-	if lname != "" {
+
+	// 旧数据：同平台精确匹配。
+	for i := range local {
+		if out[i] >= 0 || strings.TrimSpace(local[i].PxPalID) != "" {
+			continue
+		}
+		rec := local[i]
+		plat := strings.TrimSpace(rec.Platform)
+		gid := strings.TrimSpace(rec.GameID)
+		lname := strings.ToLower(strings.TrimSpace(rec.GameName))
 		for j := range remote {
-			if matched[j] || !strings.EqualFold(strings.TrimSpace(remote[j].Platform), plat) {
+			if used[j] || !samePlatform(plat, remote[j].Platform) {
+				continue
+			}
+			if gid != "" && strings.TrimSpace(remote[j].GameID) == gid {
+				out[i] = j
+				used[j] = true
+				break
+			}
+		}
+		if out[i] >= 0 || lname == "" {
+			continue
+		}
+		for j := range remote {
+			if used[j] || !samePlatform(plat, remote[j].Platform) {
 				continue
 			}
 			if strings.ToLower(strings.TrimSpace(remote[j].GameName)) == lname {
-				return j
+				out[i] = j
+				used[j] = true
+				break
 			}
 		}
 	}
-	return -1
+
+	// 旧数据且平台被改过：只接受唯一候选，避免把同一游戏的不同平台副本配错。
+	for i := range local {
+		if out[i] >= 0 || strings.TrimSpace(local[i].PxPalID) != "" {
+			continue
+		}
+		rec := local[i]
+		gid := strings.TrimSpace(rec.GameID)
+		lname := strings.ToLower(strings.TrimSpace(rec.GameName))
+		if gid != "" {
+			found := -1
+			for j := range remote {
+				if used[j] || strings.TrimSpace(remote[j].GameID) != gid {
+					continue
+				}
+				if found >= 0 {
+					found = -1
+					break
+				}
+				found = j
+			}
+			if found >= 0 {
+				out[i] = found
+				used[found] = true
+				continue
+			}
+		}
+		if lname == "" {
+			continue
+		}
+		found := -1
+		for j := range remote {
+			if used[j] || strings.ToLower(strings.TrimSpace(remote[j].GameName)) != lname {
+				continue
+			}
+			if found >= 0 {
+				found = -1
+				break
+			}
+			found = j
+		}
+		if found >= 0 {
+			out[i] = found
+			used[found] = true
+		}
+	}
+	return out
+}
+
+// dateOnly 把日期时间统一成 YYYY-MM-DD，避免本地表单的 2026-12-01 与 PxPal
+// 返回的 2026-12-01T00:00:00.000Z 被误判成不同值、每次同步都提示修改。
+func dateOnly(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 10 && s[4] == '-' && s[7] == '-' {
+		return s[:10]
+	}
+	return s
 }
 
 func recordsEqual(a, b Record) bool {
-	a.ID, b.ID = "", ""
-	if a.BonusItems == nil {
-		a.BonusItems = []string{}
-	}
-	if b.BonusItems == nil {
-		b.BonusItems = []string{}
-	}
-	ab, _ := json.Marshal(a)
-	bb, _ := json.Marshal(b)
-	return bytes.Equal(ab, bb)
+	return len(diffRecords(a, b)) == 0
 }
 
 // planPull 计算“从 PxPal 拉取到本地”的计划：
@@ -498,11 +573,12 @@ func recordsEqual(a, b Record) bool {
 // PxPal 独有的追加到本地；本地独有的保留不删除。
 // 返回替换后的完整本地记录列表、需要展示的变更项（新增/更新）以及各自数量。
 func planPull(local []Record, remote []Record) (newRecords []Record, items []pullItem, added, updated, kept int) {
+	indexes := matchRecords(local, remote)
 	matchedRemote := make([]bool, len(remote))
 	newRecords = make([]Record, 0, len(local)+len(remote))
 	for i := range local {
 		lr := local[i]
-		j := findRemoteMatch(lr, remote, matchedRemote)
+		j := indexes[i]
 		if j < 0 {
 			newRecords = append(newRecords, lr)
 			kept++
@@ -514,7 +590,7 @@ func planPull(local []Record, remote []Record) (newRecords []Record, items []pul
 		newRecords = append(newRecords, merged)
 		if !recordsEqual(lr, merged) {
 			updated++
-			items = append(items, pullItem{Action: "update", Record: merged})
+			items = append(items, pullItem{Action: "update", Record: merged, Changes: diffRecords(lr, merged)})
 		}
 	}
 	for j := range remote {
@@ -528,4 +604,38 @@ func planPull(local []Record, remote []Record) (newRecords []Record, items []pul
 		items = append(items, pullItem{Action: "add", Record: rec})
 	}
 	return newRecords, items, added, updated, kept
+}
+
+// planPush 计算“从本软件同步到 PxPal”的计划：
+// 同一平台先按远端 id（已记录时）定位；旧数据没有远端 id 时按游戏 ID、再按游戏名匹配。
+// 匹配到且字段不同的记录进入更新清单；未匹配到的作为新增；本地独有的保留，不会删除 PxPal 的记录。
+func planPush(local, remote []Record) (toAdd, toUpdate []syncItem, existing, remoteOnly int, matches []syncMapping) {
+	indexes := matchRecords(local, remote)
+	matchedRemote := make([]bool, len(remote))
+	for i, lr := range local {
+		j := indexes[i]
+		if j < 0 {
+			toAdd = append(toAdd, syncItem{Action: "add", LocalID: lr.ID, Record: lr})
+			continue
+		}
+		matchedRemote[j] = true
+		rr := remote[j]
+		if lr.ID != "" && rr.PxPalID != "" {
+			matches = append(matches, syncMapping{LocalID: lr.ID, RemoteID: rr.PxPalID})
+		}
+		if recordsEqual(lr, rr) {
+			existing++
+			continue
+		}
+		toUpdate = append(toUpdate, syncItem{
+			Action: "update", LocalID: lr.ID, RemoteID: rr.PxPalID, Record: lr,
+			Changes: diffRecords(rr, lr),
+		})
+	}
+	for _, m := range matchedRemote {
+		if !m {
+			remoteOnly++
+		}
+	}
+	return toAdd, toUpdate, existing, remoteOnly, matches
 }
