@@ -1921,7 +1921,7 @@
     var overlay = openModal(
       '<div class="modal-head"><h3>AI 修改收藏</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
       '<p class="form-hint">用自然语言描述要修改哪些游戏和字段；AI 只生成修改建议，确认预览后才会写入。不会直接同步到 PxPal。</p>' +
-      '<details class="ai-config" id="ai-config-box"' + (cfg.configured ? '' : ' open') + '>' +
+      '<details class="ai-config" id="ai-config-box">' +
       '<summary>模型配置 <span class="ai-config-status" id="ai-config-status">' + esc(configuredText) + '</span></summary>' +
       '<div class="row2">' +
       '<div class="field"><label for="ai-provider">服务商</label><select class="input" id="ai-provider">' + providerOptions + '</select></div>' +
@@ -1932,7 +1932,7 @@
       '<p class="form-hint" style="margin:0">API Key 只保存在本机 <code>pxpal-config.json</code>，不会回显到页面；只修改模型时可留空保持原 Key；切换服务商或 API 地址后需要重新填写 Key。</p>' +
       (cfg.hasApiKey ? '<label class="check" style="margin-top:8px"><input type="checkbox" id="ai-clear-key"> 清除已保存的 API Key（例如改用本地 Ollama）</label>' : '') +
       '</details>' +
-      '<details class="ai-config" id="ai-search-box"' + (webSearch ? ' open' : '') + '>' +
+      '<details class="ai-config" id="ai-search-box">' +
       '<summary>联网搜索 <span class="ai-config-status" id="ai-search-status">' + (webSearch ? '已开启' : '已关闭') + '</span></summary>' +
       '<label class="check"><input type="checkbox" id="ai-websearch"' + (webSearch ? ' checked' : '') + '> 启用联网搜索（需要时查询外部资料）</label>' +
       '<div id="ai-search-fields"' + (webSearch ? '' : ' hidden') + '>' +
