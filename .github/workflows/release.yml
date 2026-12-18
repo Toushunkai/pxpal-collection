@@ -1,0 +1,60 @@
+name: Publish versioned release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'VERSION'
+      - 'CHANGELOG.md'
+      - '.github/workflows/release.yml'
+      - 'dist/PxPalCollection-v*-win64.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read and validate version
+        id: version
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION: $VERSION"; exit 1; }
+          grep -q "const appVersion = \"$VERSION\"" main.go || { echo "main.go appVersion does not match VERSION"; exit 1; }
+          ASSET="dist/PxPalCollection-v$VERSION-win64.zip"
+          test -f "$ASSET" || { echo "Missing release asset: $ASSET"; exit 1; }
+
+      - name: Extract release notes from CHANGELOG
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          awk -v h="## v$VERSION" '
+            index($0, h) == 1 { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md || { echo "No CHANGELOG entry for v$VERSION"; exit 1; }
+          cat release-notes.md
+
+      - name: Publish/update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          ASSET="dist/PxPalCollection-v$VERSION-win64.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete-asset "$TAG" PxPalCollection.exe -y >/dev/null 2>&1 || true
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" --title "PxPal Collection $TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "PxPal Collection $TAG" \
+              --notes-file release-notes.md
+          fi

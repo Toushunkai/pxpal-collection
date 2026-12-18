@@ -1,9 +1,10 @@
-# PxPal 收藏 · Windows 本地游戏盘管理（v1.0.0）
+# PxPal 收藏 · Windows 本地游戏盘管理（v1.1.0）
 
 一个 **单文件 Windows 小程序**：双击即可运行，无需安装 Node / Go / Python 等任何运行环境。
 界面在程序自己的窗口（内嵌 WebView2）中打开，支持导入 / 导出游戏盘数据、与 PxPal **双向同步**（拉取 / 推送，均先预览再写入），并可配置大模型按自然语言需求修改收藏。
 
-- **版本**：1.0.0 正式版
+- **版本**：1.1.0
+- **更新记录**：见仓库根目录 `CHANGELOG.md` 与 GitHub Release 说明
 - **程序**：`PxPalCollection.exe`（约 8.8MB，Windows 10/11 x64）
 - **默认数据**：首次启动为空收藏（0 条），不内置任何历史收藏记录；可通过「从 PxPal 同步」拉取，或导入 JSON / 手动添加
 - **封面**：**不内置任何游戏封面图片**（源码与发布版均不包含）；显示时按 PxPal 前端 cover 组件规则渲染：用记录里的 `gameIconUrl`（需联网）作为封面图，外面套上对应平台的卡盒（塑料盒/透明盒、边框厚度、圆角、平台横幅布局与配色），未填写或加载失败时显示渐变色首字母封面；程序只内置少量平台标识小图
@@ -279,6 +280,9 @@ pxpal-collection/
 ├── app.ico / app.manifest
 ├── rsrc_windows_amd64.syso   # 图标 + 清单资源
 ├── go.mod / go.sum      # Go 模块（依赖 go-webview2，纯 Go，无 CGo）
+├── VERSION              # 当前版本号（与 main.go 的 appVersion 保持一致）
+├── CHANGELOG.md         # 版本更新记录（Release 说明取自对应版本段落）
+├── version_test.go      # 校验 VERSION / appVersion / CHANGELOG 是否一致
 └── ...
 ```
 
@@ -299,7 +303,13 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 `GET /api/remote/search`、`POST /api/igdb/search`、`POST /api/igdb/test`、
 `GET/POST /api/igdb/config`、`GET/POST /api/pxpal/config`、`GET /api/avatar`、`POST /api/quit`。
 
-## 已验证项（v1.0.0）
+## 版本与发布
+
+- 当前版本写在 `VERSION`，程序内 `main.go` 的 `appVersion` 必须与之保持一致（`version_test.go` 会检查）。
+- 每次更新前：提升版本号 → 更新 `VERSION` / `appVersion` / README → 在 `CHANGELOG.md` 增加对应 `## vX.Y.Z - 日期` 段落 → 把 `app.manifest` 的 `assemblyIdentity` 改为 `X.Y.Z.0` 并重新生成 `rsrc_windows_amd64.syso` → 重新编译并生成 `dist/PxPalCollection-vX.Y.Z-win64.zip`。
+- 提交并推送后，`.github/workflows/release.yml` 会读取 `VERSION`，从 `CHANGELOG.md` 提取对应版本段落作为 Release 说明，并创建 / 更新 GitHub Release 附件。
+
+## 已验证项（v1.1.0）
 
 - Go 单元测试 / `go vet` 全部通过：AI 配置读写 / API Key 不泄露 / 模拟模型端到端预览与应用、AI 修改范围与字段校验、备份与过期检查；新增 / 修改计划、逐字段修改清单（含日期与选项标签）、远端 id 匹配、更新接口回退、推送请求体、拉取计划、IGDB 平台映射与封面地址、统一配置文件读写 / 迁移 / 损坏回退。
 - 本地模拟 PxPal 服务的双向同步测试：空本地拉取、再次拉取无增量、修改本地价格后推送预览「修改 1 条」、应用时调用更新接口并回写远端 id、导入导出不携带远端 id。
