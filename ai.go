@@ -881,6 +881,7 @@ func mergeRecordFields(base Record, fields map[string]any) (Record, error) {
 	}
 	rec.ID = base.ID
 	rec.PxPalID = base.PxPalID
+	rec.PxPalBaseURL = base.PxPalBaseURL
 	return rec, nil
 }
 

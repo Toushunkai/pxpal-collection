@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.1.2"
+const appVersion = "1.2.0"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -567,11 +567,15 @@ func (a *App) handleUpdate(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (a *App) handleDelete(w http.ResponseWriter, r *http.Request, id string) {
-	if err := a.store.Delete(id); err != nil {
+	queuedRemoteDelete, err := a.store.Delete(id)
+	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                  true,
+		"pendingRemoteDelete": queuedRemoteDelete,
+	})
 }
 
 func (a *App) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -642,7 +646,7 @@ type syncFailure struct {
 	Error    string `json:"error"`
 }
 
-// handleSyncPreview 登录 PxPal、读取远端收藏、计算“本地有而远端没有”的增量清单，仅预览不写入。
+// handleSyncPreview 登录 PxPal、读取远端收藏、计算新增 / 修改 / 删除清单，仅预览不写入。
 func (a *App) handleSyncPreview(w http.ResponseWriter, r *http.Request) {
 	b, err := readBody(r, 1<<20)
 	if err != nil {
@@ -677,36 +681,45 @@ func (a *App) handleSyncPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	local := a.store.List()
-	toAdd, toUpdate, existing, remoteOnly, matches := planPush(local, remote)
-	plan := make([]syncItem, 0, len(toAdd)+len(toUpdate))
-	plan = append(plan, toAdd...)
-	plan = append(plan, toUpdate...)
-	a.sync.setSession(&syncSession{BaseURL: base, Token: token, Plan: plan, Matches: matches, CreatedAt: time.Now()})
+	plan := planPush(local, remote, a.store.PendingDeletes(), base)
+	items := make([]syncItem, 0, len(plan.ToAdd)+len(plan.ToUpdate)+len(plan.ToDelete))
+	items = append(items, plan.ToAdd...)
+	items = append(items, plan.ToUpdate...)
+	items = append(items, plan.ToDelete...)
+	a.sync.setSession(&syncSession{BaseURL: base, Token: token, Plan: items, Matches: plan.Matches, CreatedAt: time.Now()})
 
-	addItems := make([]RecordView, 0, len(toAdd))
-	for _, it := range toAdd {
+	addItems := make([]RecordView, 0, len(plan.ToAdd))
+	for _, it := range plan.ToAdd {
 		addItems = append(addItems, a.view(it.Record))
 	}
-	updateItems := make([]syncUpdateView, 0, len(toUpdate))
-	for _, it := range toUpdate {
+	updateItems := make([]syncUpdateView, 0, len(plan.ToUpdate))
+	for _, it := range plan.ToUpdate {
 		updateItems = append(updateItems, syncUpdateView{Record: a.view(it.Record), Changes: it.Changes})
 	}
+	deleteItems := make([]RecordView, 0, len(plan.ToDelete))
+	for _, it := range plan.ToDelete {
+		deleteItems = append(deleteItems, a.view(it.Record))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"baseUrl":         base,
-		"localCount":      len(local),
-		"remoteCount":     len(remote),
-		"toAddCount":      len(toAdd),
-		"toUpdateCount":   len(toUpdate),
-		"existingCount":   existing,
-		"remoteOnlyCount": remoteOnly,
-		"toAdd":           addItems,
-		"toUpdate":        updateItems,
+		"ok":                  true,
+		"baseUrl":             base,
+		"localCount":          len(local),
+		"remoteCount":         len(remote),
+		"toAddCount":          len(plan.ToAdd),
+		"toUpdateCount":       len(plan.ToUpdate),
+		"toDeleteCount":       len(plan.ToDelete),
+		"existingCount":       plan.Existing,
+		"remoteOnlyCount":     plan.RemoteOnly,
+		"deferredDeleteCount": plan.DeferredDelete,
+		"toAdd":               addItems,
+		"toUpdate":            updateItems,
+		"toDelete":            deleteItems,
 	})
 }
 
 // handleSyncApply 把预览时确认过的增量清单写入 PxPal：
-// 新增记录逐条 POST，已有记录逐条更新（PUT/PATCH）；成功后回写远端 id 便于后续继续定位。
+// 新增记录逐条 POST，已有记录逐条更新（PUT/PATCH），已确认的删除项逐条 DELETE；
+// 成功后回写远端 id 便于后续继续定位。
 func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 	sess := a.sync.getSession()
 	if sess == nil || sess.Token == "" || time.Since(sess.CreatedAt) > 15*time.Minute {
@@ -716,12 +729,13 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 	}
 	a.sync.clearSession()
 
-	// 预览时已经匹配到的记录，即使内容没变也保存远端 id。
+	// 预览时已经匹配到的记录，即使内容没变也保存远端 id 和所属地址。
 	for _, m := range sess.Matches {
-		_, _ = a.store.SetPxPalID(m.LocalID, m.RemoteID)
+		_, _ = a.store.SetPxPalLink(m.LocalID, m.RemoteID, sess.BaseURL)
 	}
 
-	added, updated := 0, 0
+	added, updated, deleted := 0, 0, 0
+	completedDeletes := make([]string, 0)
 	failed := make([]syncFailure, 0)
 	for i, item := range sess.Plan {
 		rec := item.Record
@@ -733,13 +747,20 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 		var st int
 		var b []byte
 		var err error
-		if item.Action == "update" {
+		switch item.Action {
+		case "update":
 			if strings.TrimSpace(item.RemoteID) == "" {
 				fail("PxPal 未返回该记录 ID，无法更新；请先在 PxPal 中确认记录存在后重试")
 				continue
 			}
 			st, b, err = a.sync.updateRemoteDisk(sess.BaseURL, sess.Token, item.RemoteID, rec)
-		} else {
+		case "delete":
+			if strings.TrimSpace(item.RemoteID) == "" {
+				fail("缺少 PxPal 记录 ID，无法删除")
+				continue
+			}
+			st, b, err = a.sync.deleteRemoteDisk(sess.BaseURL, sess.Token, item.RemoteID)
+		default:
 			st, b, err = a.sync.call(http.MethodPost, sess.BaseURL+"/api/disks", sess.Token, buildRemoteAddPayload(rec))
 		}
 		if err != nil {
@@ -756,6 +777,16 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 			}
 			break
 		}
+		if item.Action == "delete" {
+			// 404 表示远端已经不存在，同样算删除完成。
+			if st != http.StatusNotFound && (st < 200 || st >= 300) {
+				fail(remoteErrMessage(st, b))
+				continue
+			}
+			deleted++
+			completedDeletes = append(completedDeletes, item.RemoteID)
+			continue
+		}
 		if st < 200 || st >= 300 {
 			fail(remoteErrMessage(st, b))
 			continue
@@ -766,8 +797,12 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 			added++
 		}
 		if id := extractRemoteID(b); id != "" {
-			_, _ = a.store.SetPxPalID(item.LocalID, id)
+			_, _ = a.store.SetPxPalLink(item.LocalID, id, sess.BaseURL)
 		}
+	}
+	// 删除成功的项从待同步清单移除；写盘失败时保留，下一次推送会按 404 完成清理。
+	if len(completedDeletes) > 0 {
+		_ = a.store.RemovePendingDeletes(completedDeletes)
 	}
 	// 新增接口若没有返回 id，重新读取一次远端列表补齐对应关系（失败不影响已完成的写入）。
 	if added > 0 || updated > 0 {
@@ -778,6 +813,7 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 		"planned": len(sess.Plan),
 		"added":   added,
 		"updated": updated,
+		"deleted": deleted,
 		"failed":  failed,
 	})
 }
@@ -797,7 +833,7 @@ func (a *App) refreshPxPalIDs(baseURL, token string) {
 			continue
 		}
 		if remote[j].PxPalID != "" {
-			_, _ = a.store.SetPxPalID(lr.ID, remote[j].PxPalID)
+			_, _ = a.store.SetPxPalLink(lr.ID, remote[j].PxPalID, baseURL)
 		}
 	}
 }
@@ -926,26 +962,38 @@ func (a *App) handleSyncPullPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	local := a.store.List()
-	newRecords, items, added, updated, kept := planPull(local, remote)
+	plan := planPull(local, remote, a.store.PendingDeletes(), base)
+	pendingKept, pendingOther := 0, 0
+	for _, p := range plan.RemainingPending {
+		if baseURLMatches(p.BaseURL, base) {
+			pendingKept++
+		} else {
+			pendingOther++
+		}
+	}
 	a.sync.setPullSession(&pullSession{
-		BaseURL: base, Token: token, Records: newRecords,
-		Added: added, Updated: updated, Kept: kept, CreatedAt: time.Now(),
+		BaseURL: base, Token: token, Records: plan.Records, RemainingPending: plan.RemainingPending,
+		Added: plan.Added, Updated: plan.Updated, Deleted: plan.Deleted, Kept: plan.Kept,
+		CreatedAt: time.Now(),
 	})
-	views := make([]map[string]any, 0, len(items))
-	for _, it := range items {
+	views := make([]map[string]any, 0, len(plan.Items))
+	for _, it := range plan.Items {
 		views = append(views, map[string]any{
 			"action": it.Action, "record": a.view(it.Record), "changes": it.Changes,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":             true,
-		"baseUrl":        base,
-		"localCount":     len(local),
-		"remoteCount":    len(remote),
-		"toAddCount":     added,
-		"toUpdateCount":  updated,
-		"keepLocalCount": kept,
-		"items":          views,
+		"ok":                            true,
+		"baseUrl":                       base,
+		"localCount":                    len(local),
+		"remoteCount":                   len(remote),
+		"toAddCount":                    plan.Added,
+		"toUpdateCount":                 plan.Updated,
+		"toDeleteCount":                 plan.Deleted,
+		"keepLocalCount":                plan.Kept,
+		"pendingRemoteDeleteCount":      pendingKept,
+		"otherServerPendingDeleteCount": pendingOther,
+		"items":                         views,
 	})
 }
 
@@ -958,12 +1006,12 @@ func (a *App) handleSyncPullApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.sync.clearPullSession()
-	if err := a.store.ReplaceAll(sess.Records); err != nil {
+	if err := a.store.ReplaceAllWithPending(sess.Records, sess.RemainingPending); err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "count": len(sess.Records),
-		"added": sess.Added, "updated": sess.Updated, "kept": sess.Kept,
+		"added": sess.Added, "updated": sess.Updated, "deleted": sess.Deleted, "kept": sess.Kept,
 	})
 }

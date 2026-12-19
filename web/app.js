@@ -1,4 +1,5 @@
 /* PxPal 收藏 · 本地界面逻辑（无第三方依赖） */
+// dsh-skip-func-length: 前端保持零构建单文件，整个应用为一个 IIFE；按注释分区维护，暂不拆分构建链。
 (function () {
   'use strict';
 
@@ -1451,9 +1452,13 @@
 
   function openDelete(rec) {
     var nm = displayName(rec);
+    var linked = !!rec.pxpalId;
+    var detail = linked
+      ? '从本软件删除后立即生效且不可撤销。该记录已关联 PxPal：之后执行「从本软件同步到 PxPal」时，会先在预览中列为「删除」，再次确认后才会删除 PxPal 上的原记录。'
+      : '删除只影响本软件的本地数据，操作不可撤销。';
     var overlay = openModal(
       '<div class="modal-head"><h3>删除游戏盘</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
-      '<p class="confirm-text">确定要删除 <b>《' + esc(nm) + '》</b> 吗？<br>删除只影响本软件的本地数据，操作不可撤销。</p>' +
+      '<p class="confirm-text">确定要删除 <b>《' + esc(nm) + '》</b> 吗？<br>' + detail + '</p>' +
       '<p class="form-error" id="del-error" role="alert"></p>' +
       '<div class="modal-actions">' +
       '<button type="button" class="btn" data-close>取消</button>' +
@@ -1467,10 +1472,12 @@
       btn.disabled = true;
       errEl.textContent = '';
       try {
-        await api('/api/records/' + encodeURIComponent(rec.id), { method: 'DELETE' });
+        var res = await api('/api/records/' + encodeURIComponent(rec.id), { method: 'DELETE' });
         closeModal();
         await reloadRecords();
-        toast('已删除《' + nm + '》', 'ok');
+        toast(res && res.pendingRemoteDelete
+          ? '已从本地删除《' + nm + '》；下次推送预览中确认后会删除 PxPal 上的对应记录'
+          : '已删除《' + nm + '》', 'ok');
       } catch (err) {
         errEl.textContent = (err && err.message) || '删除失败';
         btn.disabled = false;
@@ -1528,7 +1535,7 @@
     var overlay = openModal(
       '<div class="modal-head"><h3>与 PxPal 同步</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
       '<form class="form-grid" id="sync-form" novalidate autocomplete="off">' +
-      '<p class="form-hint">先连接 PxPal，再选择同步方向：<b>从 PxPal 同步到本软件</b>（拉取新增/修改）或 <b>从本软件同步到 PxPal</b>（推送新增/修改）。两个方向都会先显示新增和修改的数量与清单，确认后才会写入。</p>' +
+      '<p class="form-hint">先连接 PxPal，再选择同步方向：<b>从 PxPal 同步到本软件</b>（拉取新增 / 修改 / 删除）或 <b>从本软件同步到 PxPal</b>（推送新增 / 修改 / 删除）。两个方向都会先显示新增、修改和删除的数量与清单，确认后才会写入。</p>' +
       '<div class="field"><label for="sync-url">PxPal 地址</label>' +
       '<input class="input" id="sync-url" placeholder="http://192.168.x.x:8080" value="' + esc(savedUrl) + '"></div>' +
       '<div class="field"><label for="sync-pin">登录 PIN</label>' +
@@ -1584,11 +1591,11 @@
       '<div class="sync-mode-list">' +
       '<button type="button" class="sync-mode" id="sync-pull-btn">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 11 4.5 4.5L16.5 11"/><path d="M5 20h14"/></svg>' +
-      '<span class="sync-mode-text"><b>从 PxPal 同步到本软件</b><span>拉取 PxPal 新增的记录，并同步 PxPal 对已有记录的修改；本地独有的记录保留不删除</span></span>' +
+      '<span class="sync-mode-text"><b>从 PxPal 同步到本软件</b><span>拉取 PxPal 新增、修改，并在确认后移除 PxPal 已删除的本地记录；本软件独有的记录保留不删除</span></span>' +
       '</button>' +
       '<button type="button" class="sync-mode" id="sync-push-btn">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V9"/><path d="m7.5 13 4.5-4.5L16.5 13"/><path d="M5 4h14"/></svg>' +
-      '<span class="sync-mode-text"><b>从本软件同步到 PxPal</b><span>把本地新增记录写入 PxPal，并把本地对已有记录的修改同步到 PxPal；不删除原站记录</span></span>' +
+      '<span class="sync-mode-text"><b>从本软件同步到 PxPal</b><span>写入本地新增、修改，并在确认后删除本地已删除且已关联 PxPal 的记录；不删除 PxPal 上其他记录</span></span>' +
       '</button>' +
       '</div>' +
       '<p class="form-error" id="sync-center-error" role="alert"></p>' +
@@ -1633,29 +1640,61 @@
     }).join('') + '</div>';
   }
 
+  function syncActionOf(action) {
+    if (action === 'delete') return 'delete';
+    if (action === 'update') return 'update';
+    return 'add';
+  }
+
+  function syncActionRank(action) {
+    if (action === 'delete') return 0;
+    if (action === 'update') return 1;
+    return 2;
+  }
+
+  function syncTagHtml(action) {
+    var label = action === 'delete' ? '删除' : (action === 'update' ? '修改' : '新增');
+    return '<span class="sync-tag ' + action + '">' + label + '</span>';
+  }
+
+  function syncCountsText(addCount, updCount, delCount) {
+    var parts = ['新增 ' + addCount, '修改 ' + updCount];
+    if (delCount) parts.push('删除 ' + delCount);
+    return parts.join(' / ');
+  }
+
   function syncRowHtml(it) {
     var rec = it.record || {};
-    var action = it.action === 'update' ? 'update' : 'add';
+    var action = syncActionOf(it.action);
     var changes = action === 'update' && Array.isArray(it.changes) ? it.changes : [];
-    var tag = action === 'update' ? '<span class="sync-tag update">修改</span>' : '<span class="sync-tag add">新增</span>';
+    var tag = syncTagHtml(action);
+    var note = action === 'delete' && it.note
+      ? '<div class="sync-row-note">' + esc(it.note) + '</div>'
+      : '';
     var diff = changes.length
       ? '<details class="sync-diff"><summary>查看 ' + changes.length + ' 项字段变更</summary>' + syncChangesHtml(changes) + '</details>'
       : '';
     return '<div class="sync-row pull-row' + (changes.length ? ' has-changes' : '') + '">' + tag + coverStageHTML(rec, 'sync-cover') +
       '<div class="sync-row-main"><div class="sync-row-name">' + esc(displayName(rec)) + '</div>' +
-      '<div class="sync-row-sub">' + esc(platformLabel(rec.platform)) + (rec.gameId ? ' · ID ' + esc(rec.gameId) : '') + '</div></div>' +
+      '<div class="sync-row-sub">' + esc(platformLabel(rec.platform)) + (rec.gameId ? ' · ID ' + esc(rec.gameId) : '') + '</div>' + note + '</div>' +
       '<div class="sync-row-price">' + esc(fmtMoney(purchaseLocal(rec))) + '</div>' + diff + '</div>';
   }
 
   function syncListSection(items) {
-    var addCount = 0, updateCount = 0;
-    items.forEach(function (it) { if (it.action === 'update') updateCount++; else addCount++; });
+    var addCount = 0, updateCount = 0, deleteCount = 0;
+    items.forEach(function (it) {
+      var action = syncActionOf(it.action);
+      if (action === 'update') updateCount++;
+      else if (action === 'delete') deleteCount++;
+      else addCount++;
+    });
     return '<div class="sync-tools">' +
       '<input class="input sync-search" id="sync-list-search" placeholder="搜索游戏名 / 平台 / 游戏 ID" autocomplete="off">' +
       '<div class="sync-filters" role="group" aria-label="同步记录筛选">' +
       '<button type="button" class="sync-filter active" data-sync-filter="all">全部 <b>' + items.length + '</b></button>' +
       '<button type="button" class="sync-filter" data-sync-filter="update">仅修改 <b>' + updateCount + '</b></button>' +
       '<button type="button" class="sync-filter" data-sync-filter="add">仅新增 <b>' + addCount + '</b></button>' +
+      (deleteCount ? '<button type="button" class="sync-filter" data-sync-filter="delete">仅删除 <b>' + deleteCount + '</b></button>' : '') +
       '</div></div>' +
       '<div class="sync-list-info" id="sync-list-info"></div>' +
       '<div class="sync-list" id="sync-list" aria-label="待同步记录列表"></div>' +
@@ -1665,8 +1704,7 @@
   // 所有记录仍会通过“加载更多 / 搜索 / 筛选”完整可达，但一次最多只渲染 50 条。
   function mountSyncList(overlay, items) {
     var sorted = items.slice().sort(function (a, b) {
-      if (a.action === b.action) return 0;
-      return a.action === 'update' ? -1 : 1;
+      return syncActionRank(syncActionOf(a.action)) - syncActionRank(syncActionOf(b.action));
     });
     var listEl = $('#sync-list', overlay);
     var infoEl = $('#sync-list-info', overlay);
@@ -1723,37 +1761,59 @@
   // 从 PxPal 拉取到本软件的增量预览
   function openSyncPullPreview(res) {
     var items = Array.isArray(res.items) ? res.items.map(function (it) {
-      return { action: it.action === 'update' ? 'update' : 'add', record: it.record || {}, changes: it.changes || [] };
+      var action = syncActionOf(it.action);
+      return {
+        action: action,
+        record: it.record || {},
+        changes: it.changes || [],
+        note: action === 'delete' ? 'PxPal 上已不存在，确认后从本软件移除' : ''
+      };
     }) : [];
     var addCount = res.toAddCount || 0;
     var updCount = res.toUpdateCount || 0;
+    var delCount = res.toDeleteCount || 0;
     var keepCount = res.keepLocalCount || 0;
+    var total = addCount + updCount + delCount;
     var changeCount = items.reduce(function (n, it) { return n + (it.action === 'update' && it.changes ? it.changes.length : 0); }, 0);
+    var applyLabel = '确认拉取（' + syncCountsText(addCount, updCount, delCount) + '）';
     var summary =
       '<div class="sync-summary">' +
       '<div class="sync-stat"><span>本地记录</span><strong>' + res.localCount + '</strong></div>' +
       '<div class="sync-stat"><span>PxPal 现有</span><strong>' + res.remoteCount + '</strong></div>' +
-      '<div class="sync-stat accent"><span>本次将写入</span><strong>' + (addCount + updCount) + '</strong></div>' +
+      '<div class="sync-stat accent"><span>本次将变更</span><strong>' + total + '</strong></div>' +
       '</div>';
-    var info = '<p class="form-hint" style="margin-top:12px">将新增：' + addCount + ' 条；将修改本地：' + updCount + ' 条；本地独有（保留不删除）：' + keepCount + ' 条' +
+    var infoText = '将新增：' + addCount + ' 条；将修改本地：' + updCount + ' 条；将从本地移除（PxPal 已删除）：' + delCount + ' 条；本地独有（保留不删除）：' + keepCount + ' 条';
+    if (res.pendingRemoteDeleteCount) {
+      infoText += '；已在本软件删除、等待推送删除 PxPal 的记录：' + res.pendingRemoteDeleteCount + ' 条（本次不会重新拉回，可在推送预览中确认）';
+    }
+    if (res.otherServerPendingDeleteCount) {
+      infoText += '；另有 ' + res.otherServerPendingDeleteCount + ' 条待删除属于其他 PxPal 地址，本次不处理';
+    }
+    var info = '<p class="form-hint" style="margin-top:12px">' + infoText +
       (updCount ? '。修改记录逐字段列出「修改前 → 修改后」（共 ' + changeCount + ' 项字段变更）' : '') + '</p>';
     var header = '<div class="modal-head"><h3>同步预览（PxPal → 本软件）</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>';
     if (!items.length) {
-      openModal(header + summary + info +
-        '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增或修改的记录。</p>' +
+      var emptyHint = res.pendingRemoteDeleteCount
+        ? '<p class="confirm-text" style="margin-top:12px">没有需要新增、修改或删除的记录。还有 <b>' + res.pendingRemoteDeleteCount + ' 条</b>已在本软件删除的记录等待推送到 PxPal，可关闭后重新选择「从本软件同步到 PxPal」确认。</p>'
+        : '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增、修改或删除的记录。</p>';
+      openModal(header + summary + info + emptyHint +
         '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
         { size: 'narrow' });
       return;
     }
+    var removeWarn = delCount
+      ? '；并从本地移除 <b>' + delCount + ' 条</b>（PxPal 上已删除，本地移除不可撤销）'
+      : '';
     var overlay = openModal(header +
       '<div class="sync-body">' + summary + info +
       syncListSection(items) +
-      '<div class="import-warn">确认后会把这些记录写入本软件：<b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条修改</b>（以 PxPal 数据为准，本地匹配到的记录会被覆盖更新）；本地独有的 ' + keepCount + ' 条记录保留不删除。写入前会自动备份当前本地数据到 <code>backups/</code>。</div>' +
+      '<div class="import-warn">确认后会把这些记录写入本软件：<b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条修改</b>' + removeWarn +
+      '（以 PxPal 数据为准，本地匹配到的记录会被覆盖更新）；本地独有的 ' + keepCount + ' 条记录保留不删除。写入前会自动备份当前本地数据到 <code>backups/</code>。</div>' +
       '<p class="form-error" id="sync-pull-error" role="alert"></p>' +
       '</div>' +
       '<div class="modal-actions">' +
       '<button type="button" class="btn" data-close>取消</button>' +
-      '<button type="button" class="btn primary" id="sync-pull-apply-btn">确认拉取（新增 ' + addCount + ' / 修改 ' + updCount + '）</button>' +
+      '<button type="button" class="btn primary" id="sync-pull-apply-btn">' + applyLabel + '</button>' +
       '</div>',
       { size: 'narrow sync-modal' }
     );
@@ -1768,11 +1828,13 @@
         var res2 = await api('/api/sync/pull/apply', { method: 'POST' });
         closeModal();
         await reloadRecords();
-        toast('同步完成：新增 ' + res2.added + ' 条、修改 ' + res2.updated + ' 条，本地保留 ' + res2.kept + ' 条', 'ok');
+        toast('同步完成：新增 ' + res2.added + ' 条、修改 ' + res2.updated + ' 条' +
+          (res2.deleted ? '、删除 ' + res2.deleted + ' 条' : '') +
+          '，本地保留 ' + res2.kept + ' 条', 'ok');
       } catch (err) {
         errEl.textContent = (err && err.message) || '同步失败';
         btn.disabled = false;
-        btn.textContent = '确认拉取（新增 ' + addCount + ' / 修改 ' + updCount + '）';
+        btn.textContent = applyLabel;
       }
     });
   }
@@ -1786,38 +1848,56 @@
       if (it && it.record) return { action: 'update', record: it.record, changes: it.changes || [] };
       return { action: 'update', record: it || {}, changes: [] };
     });
-    var listItems = updateItems.concat(addItems);
+    var deleteItems = (Array.isArray(res.toDelete) ? res.toDelete : []).map(function (rec) {
+      return {
+        action: 'delete',
+        record: rec || {},
+        changes: [],
+        note: '本软件已删除，确认后会从 PxPal 删除这条记录'
+      };
+    });
+    var listItems = updateItems.concat(addItems).concat(deleteItems);
     var changeCount = updateItems.reduce(function (n, it) { return n + (it.changes ? it.changes.length : 0); }, 0);
     var addCount = res.toAddCount || 0;
     var updCount = res.toUpdateCount || 0;
-    var total = addCount + updCount;
+    var delCount = res.toDeleteCount || 0;
+    var total = addCount + updCount + delCount;
+    var applyLabel = '确认同步（' + syncCountsText(addCount, updCount, delCount) + '）';
     var summary =
       '<div class="sync-summary">' +
       '<div class="sync-stat"><span>本地记录</span><strong>' + res.localCount + '</strong></div>' +
       '<div class="sync-stat"><span>PxPal 现有</span><strong>' + res.remoteCount + '</strong></div>' +
-      '<div class="sync-stat accent"><span>本次将写入</span><strong>' + total + '</strong></div>' +
+      '<div class="sync-stat accent"><span>本次将变更</span><strong>' + total + '</strong></div>' +
       '</div>';
-    var info = '<p class="form-hint" style="margin-top:12px">将新增到 PxPal：<b>' + addCount + '</b> 条；将修改 PxPal 已有记录：<b>' + updCount + '</b> 条' +
+    var infoText = '将新增到 PxPal：<b>' + addCount + '</b> 条；将修改 PxPal 已有记录：<b>' + updCount + '</b> 条；将从 PxPal 删除（本软件已删除）：<b>' + delCount + '</b> 条' +
       '；已一致（跳过）：' + res.existingCount + ' 条' +
-      (res.remoteOnlyCount ? '；PxPal 上多出（本软件没有，不处理）：' + res.remoteOnlyCount + ' 条' : '') +
+      (res.remoteOnlyCount ? '；PxPal 上多出（本软件没有，不处理）：' + res.remoteOnlyCount + ' 条' : '');
+    if (res.deferredDeleteCount) {
+      infoText += '；另有 ' + res.deferredDeleteCount + ' 条待删除属于其他 PxPal 地址，本次不处理';
+    }
+    var info = '<p class="form-hint" style="margin-top:12px">' + infoText +
       (updCount ? '。修改记录逐字段列出「修改前 → 修改后」（共 ' + changeCount + ' 项字段变更）' : '') + '</p>';
     var header = '<div class="modal-head"><h3>同步预览（本软件 → PxPal）</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>';
     if (!total) {
       openModal(header + summary + info +
-        '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增或修改的记录。本次增量导入为 <b>0 条</b>。</p>' +
+        '<p class="confirm-text" style="margin-top:12px">本地已经与 PxPal 一致：没有需要新增、修改或删除的记录。本次增量导入为 <b>0 条</b>。</p>' +
         '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
         { size: 'narrow' });
       return;
     }
+    var deleteWarn = delCount
+      ? '，并删除 <b>' + delCount + ' 条 PxPal 记录</b>（删除后不可恢复）'
+      : '';
     var overlay = openModal(header +
       '<div class="sync-body">' + summary + info +
       syncListSection(listItems) +
-      '<div class="import-warn">确认后会把以上 <b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条修改</b>写入 PxPal：新增记录会创建，已有记录会按本软件里的完整字段更新；不会删除 PxPal 上的记录。写入内容取自本软件里的完整字段（未填写的按 PxPal 默认值补齐）。</div>' +
+      '<div class="import-warn">确认后会把以上 <b>' + addCount + ' 条新增</b>、<b>' + updCount + ' 条修改</b>写入 PxPal' + deleteWarn +
+      '：新增记录会创建，已有记录会按本软件里的完整字段更新；PxPal 上其他未被列出的记录不会删除。写入内容取自本软件里的完整字段（未填写的按 PxPal 默认值补齐）。</div>' +
       '<p class="form-error" id="sync-apply-error" role="alert"></p>' +
       '</div>' +
       '<div class="modal-actions">' +
       '<button type="button" class="btn" data-close>取消</button>' +
-      '<button type="button" class="btn primary" id="sync-apply-btn">确认同步（新增 ' + addCount + ' / 修改 ' + updCount + '）</button>' +
+      '<button type="button" class="btn primary" id="sync-apply-btn">' + applyLabel + '</button>' +
       '</div>',
       { size: 'narrow sync-modal' }
     );
@@ -1834,12 +1914,13 @@
           openSyncResult(res2);
         } else {
           closeModal();
-          toast('同步完成：已新增 ' + res2.added + ' 条、修改 ' + res2.updated + ' 条记录', 'ok');
+          toast('同步完成：已新增 ' + res2.added + ' 条、修改 ' + res2.updated + ' 条' +
+            (res2.deleted ? '、删除 ' + res2.deleted + ' 条' : '') + '记录', 'ok');
         }
       } catch (err) {
         errEl.textContent = (err && err.message) || '同步失败';
         btn.disabled = false;
-        btn.textContent = '确认同步（新增 ' + addCount + ' / 修改 ' + updCount + '）';
+        btn.textContent = applyLabel;
       }
     });
   }
@@ -1847,18 +1928,19 @@
   function openSyncResult(res) {
     var failed = res.failed || [];
     var rows = failed.map(function (f) {
-      var tag = f.action === 'update' ? '<span class="sync-tag update">修改</span>' : '<span class="sync-tag add">新增</span>';
+      var tag = syncTagHtml(syncActionOf(f.action));
       return '<li>' + tag + ' ' + esc(f.gameName) + '（' + esc(platformLabel(f.platform)) + '）：' + esc(f.error) + '</li>';
     }).join('');
     openModal(
       '<div class="modal-head"><h3>同步结果</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
-      '<div class="sync-summary">' +
+      '<div class="sync-summary four">' +
       '<div class="sync-stat accent"><span>成功新增</span><strong>' + res.added + '</strong></div>' +
       '<div class="sync-stat accent"><span>成功修改</span><strong>' + res.updated + '</strong></div>' +
+      '<div class="sync-stat accent"><span>成功删除</span><strong>' + (res.deleted || 0) + '</strong></div>' +
       '<div class="sync-stat"><span>失败</span><strong>' + failed.length + '</strong></div>' +
       '</div>' +
       '<p class="form-hint" style="margin-top:12px">计划总数：' + res.planned + ' 条</p>' +
-      '<div class="import-warn">有 ' + failed.length + ' 条没有同步成功。可以在 PxPal 里确认后，再点“从本软件同步到 PxPal”重新预览（已成功的不会重复写入）。</div>' +
+      '<div class="import-warn">有 ' + failed.length + ' 条没有同步成功。可以在 PxPal 里确认后，再点“从本软件同步到 PxPal”重新预览（已成功的不会重复处理）。</div>' +
       '<ul class="import-list">' + rows + '</ul>' +
       '<div class="modal-actions"><button type="button" class="btn primary" data-close>完成</button></div>',
       { size: 'narrow' }

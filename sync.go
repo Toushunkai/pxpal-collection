@@ -22,13 +22,15 @@ type syncManager struct {
 }
 
 type pullSession struct {
-	BaseURL   string
-	Token     string
-	Records   []Record
-	Added     int
-	Updated   int
-	Kept      int
-	CreatedAt time.Time
+	BaseURL          string
+	Token            string
+	Records          []Record
+	RemainingPending []pendingDelete
+	Added            int
+	Updated          int
+	Deleted          int
+	Kept             int
+	CreatedAt        time.Time
 }
 
 // remoteAuth 是当前与 PxPal 的登录会话（供同步与游戏库搜索共用）。
@@ -38,9 +40,9 @@ type remoteAuth struct {
 	At      time.Time
 }
 
-// syncItem 是一条待写入 PxPal 的操作（新增或更新一条已有记录）。
+// syncItem 是一条待写入 PxPal 的操作（新增、更新或删除一条已有记录）。
 type syncItem struct {
-	Action   string // add | update
+	Action   string // add | update | delete
 	LocalID  string
 	RemoteID string
 	Record   Record
@@ -369,6 +371,7 @@ func (m *syncManager) fetchDiskRecords(baseURL, token string) ([]Record, error) 
 			return nil, verr("PxPal 第 %d 条记录解析失败：%v", i+1, err)
 		}
 		rec.PxPalID = pickPxPalID(mm)
+		rec.PxPalBaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 		out = append(out, rec)
 	}
 	return out, nil
@@ -401,6 +404,17 @@ func (m *syncManager) updateRemoteDisk(baseURL, token, remoteID string, rec Reco
 		}
 	}
 	return lastStatus, lastBody, nil
+}
+
+// deleteRemoteDisk 删除 PxPal 中一条已经在本软件删除的实体盘。
+// 404 也视为删除已完成，便于清理远端已不存在的待删除项。
+func (m *syncManager) deleteRemoteDisk(baseURL, token, remoteID string) (int, []byte, error) {
+	remoteID = strings.TrimSpace(remoteID)
+	if remoteID == "" {
+		return 0, nil, fmt.Errorf("PxPal 未返回该记录 ID，无法删除")
+	}
+	u := baseURL + "/api/disks/" + url.PathEscape(remoteID)
+	return m.call(http.MethodDelete, u, token, nil)
 }
 
 // extractRemoteID 从 PxPal 新增 / 更新接口的返回体中提取实体盘 id。
@@ -568,74 +582,196 @@ func recordsEqual(a, b Record) bool {
 	return len(diffRecords(a, b)) == 0
 }
 
+// canonicalBaseURL 用于比较两个 PxPal 地址（忽略大小写、末尾斜杠）。
+func canonicalBaseURL(raw string) string {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if s == "" {
+		return ""
+	}
+	if u, err := url.Parse(s); err == nil && u.Host != "" {
+		u.Scheme = strings.ToLower(u.Scheme)
+		u.Host = strings.ToLower(u.Host)
+		return strings.TrimRight(u.String(), "/")
+	}
+	return strings.ToLower(s)
+}
+
+// baseURLMatches 判断记录 / 待删除项所属 PxPal 地址是否与当前同步地址一致。
+// 旧版本数据没有保存地址时为空，为兼容旧数据视为可匹配当前地址；执行删除前
+// 仍需用户在同步预览中显式确认。
+func baseURLMatches(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return true
+	}
+	return canonicalBaseURL(a) == canonicalBaseURL(b)
+}
+
+type pullPlan struct {
+	Records          []Record
+	Items            []pullItem
+	RemainingPending []pendingDelete
+	Added            int
+	Updated          int
+	Deleted          int
+	Kept             int
+	Suppressed       int // 已在本软件删除、但还没推送到 PxPal 的记录数（本次不会重新拉回）
+}
+
 // planPull 计算“从 PxPal 拉取到本地”的计划：
-// 同一平台先按游戏ID、再按游戏名匹配；匹配到的以 PxPal 数据为准更新本地（保留本地 id）；
-// PxPal 独有的追加到本地；本地独有的保留不删除。
-// 返回替换后的完整本地记录列表、需要展示的变更项（新增/更新）以及各自数量。
-func planPull(local []Record, remote []Record) (newRecords []Record, items []pullItem, added, updated, kept int) {
+// 匹配到的以 PxPal 数据为准更新本地（保留本地 id）；PxPal 独有的追加到本地；
+// 已关联 PxPal 的本地记录如果在 PxPal 上已经不存在，则作为待确认的删除项；
+// 从未关联过 PxPal 的本地记录保留不删除。
+func planPull(local []Record, remote []Record, pending []pendingDelete, baseURL string) pullPlan {
+	pending = normalizePendingDeletes(pending)
+	out := pullPlan{Records: make([]Record, 0, len(local)+len(remote))}
 	indexes := matchRecords(local, remote)
 	matchedRemote := make([]bool, len(remote))
-	newRecords = make([]Record, 0, len(local)+len(remote))
+	linked := make(map[string]bool, len(local))
+	for i := range local {
+		if id := strings.TrimSpace(local[i].PxPalID); id != "" {
+			linked[id] = true
+		}
+	}
+	// 只把与当前 PxPal 地址匹配的待删除项用于“防止重新拉回”。
+	tomb := make(map[string]pendingDelete)
+	for _, p := range pending {
+		if baseURLMatches(p.BaseURL, baseURL) {
+			tomb[p.RemoteID] = p
+		}
+	}
 	for i := range local {
 		lr := local[i]
 		j := indexes[i]
 		if j < 0 {
-			newRecords = append(newRecords, lr)
-			kept++
+			rid := strings.TrimSpace(lr.PxPalID)
+			// 只有已经关联过 PxPal（且属于当前地址）的本地记录，才能因为远端
+			// 不存在而判定为“对方删除了”。本地新建、从未同步的记录始终保留。
+			if rid != "" && baseURLMatches(lr.PxPalBaseURL, baseURL) {
+				snapshot := lr
+				snapshot.ID = ""
+				snapshot.PxPalBaseURL = ""
+				out.Deleted++
+				out.Items = append(out.Items, pullItem{Action: "delete", Record: snapshot})
+				continue
+			}
+			out.Records = append(out.Records, lr)
+			out.Kept++
 			continue
 		}
 		matchedRemote[j] = true
 		merged := remote[j]
 		merged.ID = lr.ID
-		newRecords = append(newRecords, merged)
+		if strings.TrimSpace(merged.PxPalID) != "" {
+			merged.PxPalBaseURL = baseURL
+		}
+		out.Records = append(out.Records, merged)
 		if !recordsEqual(lr, merged) {
-			updated++
-			items = append(items, pullItem{Action: "update", Record: merged, Changes: diffRecords(lr, merged)})
+			out.Updated++
+			out.Items = append(out.Items, pullItem{Action: "update", Record: merged, Changes: diffRecords(lr, merged)})
 		}
 	}
 	for j := range remote {
 		if matchedRemote[j] {
 			continue
 		}
+		rid := strings.TrimSpace(remote[j].PxPalID)
+		if rid != "" && !linked[rid] {
+			if _, ok := tomb[rid]; ok {
+				// 本软件已经删除该记录，只是还没推送到 PxPal；拉取时不要复活它。
+				out.Suppressed++
+				continue
+			}
+		}
 		rec := remote[j]
 		rec.ID = newRecordID()
-		newRecords = append(newRecords, rec)
-		added++
-		items = append(items, pullItem{Action: "add", Record: rec})
+		if strings.TrimSpace(rec.PxPalID) != "" {
+			rec.PxPalBaseURL = baseURL
+		}
+		out.Records = append(out.Records, rec)
+		out.Added++
+		out.Items = append(out.Items, pullItem{Action: "add", Record: rec})
 	}
-	return newRecords, items, added, updated, kept
+
+	// 本地记录重新存在时取消同一远端 id 的待删除项；其余待删除项继续保留，
+	// 等用户下次在“从本软件同步到 PxPal”的预览中确认后清理。
+	for _, p := range pending {
+		if linked[p.RemoteID] {
+			continue
+		}
+		out.RemainingPending = append(out.RemainingPending, p)
+	}
+	return out
+}
+
+type pushPlan struct {
+	ToAdd          []syncItem
+	ToUpdate       []syncItem
+	ToDelete       []syncItem
+	Matches        []syncMapping
+	Existing       int
+	RemoteOnly     int
+	DeferredDelete int // 属于其他 PxPal 地址、本次不处理的待删除项
 }
 
 // planPush 计算“从本软件同步到 PxPal”的计划：
-// 同一平台先按远端 id（已记录时）定位；旧数据没有远端 id 时按游戏 ID、再按游戏名匹配。
-// 匹配到且字段不同的记录进入更新清单；未匹配到的作为新增；本地独有的保留，不会删除 PxPal 的记录。
-func planPush(local, remote []Record) (toAdd, toUpdate []syncItem, existing, remoteOnly int, matches []syncMapping) {
+// 本地新增 / 修改写入 PxPal；本地删除且已关联 PxPal 的记录作为删除项列出；
+// 只删除本软件曾删除且用户已确认的记录，不会因为 PxPal 上多出记录而主动删除。
+func planPush(local []Record, remote []Record, pending []pendingDelete, baseURL string) pushPlan {
+	pending = normalizePendingDeletes(pending)
+	var out pushPlan
+	linked := make(map[string]bool, len(local))
+	for i := range local {
+		if id := strings.TrimSpace(local[i].PxPalID); id != "" {
+			linked[id] = true
+		}
+	}
+	targeted := make(map[string]bool)
+	for _, p := range pending {
+		if linked[p.RemoteID] {
+			// 本地记录又存在时，以本地记录为准，不删除远端。
+			continue
+		}
+		if !baseURLMatches(p.BaseURL, baseURL) {
+			out.DeferredDelete++
+			continue
+		}
+		out.ToDelete = append(out.ToDelete, syncItem{Action: "delete", RemoteID: p.RemoteID, Record: p.Record})
+		targeted[p.RemoteID] = true
+	}
+
 	indexes := matchRecords(local, remote)
 	matchedRemote := make([]bool, len(remote))
 	for i, lr := range local {
 		j := indexes[i]
 		if j < 0 {
-			toAdd = append(toAdd, syncItem{Action: "add", LocalID: lr.ID, Record: lr})
+			out.ToAdd = append(out.ToAdd, syncItem{Action: "add", LocalID: lr.ID, Record: lr})
 			continue
 		}
 		matchedRemote[j] = true
 		rr := remote[j]
 		if lr.ID != "" && rr.PxPalID != "" {
-			matches = append(matches, syncMapping{LocalID: lr.ID, RemoteID: rr.PxPalID})
+			out.Matches = append(out.Matches, syncMapping{LocalID: lr.ID, RemoteID: rr.PxPalID})
 		}
 		if recordsEqual(lr, rr) {
-			existing++
+			out.Existing++
 			continue
 		}
-		toUpdate = append(toUpdate, syncItem{
+		out.ToUpdate = append(out.ToUpdate, syncItem{
 			Action: "update", LocalID: lr.ID, RemoteID: rr.PxPalID, Record: lr,
 			Changes: diffRecords(rr, lr),
 		})
 	}
-	for _, m := range matchedRemote {
-		if !m {
-			remoteOnly++
+	for j := range remote {
+		if matchedRemote[j] {
+			continue
 		}
+		rid := strings.TrimSpace(remote[j].PxPalID)
+		if rid != "" && targeted[rid] {
+			continue
+		}
+		out.RemoteOnly++
 	}
-	return toAdd, toUpdate, existing, remoteOnly, matches
+	return out
 }

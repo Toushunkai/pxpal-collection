@@ -24,7 +24,10 @@ import (
 type Record struct {
 	ID string `json:"id,omitempty"`
 	// PxPalID 是对应远端 PxPal 实体盘的 id，仅用于双向同步定位；不会发送给 PxPal。
-	PxPalID              string   `json:"pxpalId,omitempty"`
+	PxPalID string `json:"pxpalId,omitempty"`
+	// PxPalBaseURL 是对应 PxPal 服务的地址，用来避免把删除同步误用到另一个 PxPal 服务。
+	// 仅保存在本机数据文件，不会发送给 PxPal，也不会随导入 / 导出迁移。
+	PxPalBaseURL         string   `json:"pxpalBaseUrl,omitempty"`
 	GameID               string   `json:"gameId"`
 	GameName             string   `json:"gameName"`
 	GameIconURL          string   `json:"gameIconUrl,omitempty"`
@@ -68,11 +71,23 @@ type RecordView struct {
 	Cover string `json:"cover"`
 }
 
+const dataFileVersion = 3
+
+// pendingDelete 是一条已经在本软件删除、但还没确认同步到 PxPal 的远端删除操作。
+// Record 保存删除前的快照，用于同步预览；RemoteID 是 PxPal 原记录 id。
+type pendingDelete struct {
+	Record    Record `json:"record"`
+	RemoteID  string `json:"remoteId"`
+	BaseURL   string `json:"baseUrl,omitempty"`
+	DeletedAt string `json:"deletedAt,omitempty"`
+}
+
 type dataFile struct {
-	Format    string   `json:"format"`
-	Version   int      `json:"version"`
-	UpdatedAt string   `json:"updatedAt"`
-	Records   []Record `json:"records"`
+	Format         string          `json:"format"`
+	Version        int             `json:"version"`
+	UpdatedAt      string          `json:"updatedAt"`
+	Records        []Record        `json:"records"`
+	PendingDeletes []pendingDelete `json:"pendingDeletes,omitempty"`
 }
 
 // ValidationError 表示输入数据有问题（对外的 400 错误）。
@@ -464,7 +479,8 @@ func parseRecordsJSON(data []byte, preservePxPalID bool) ([]Record, error) {
 			return nil, verr("第 %d 条记录：%v", i+1, err)
 		}
 		if preservePxPalID {
-			rec.PxPalID = pickString(m, "pxpalId")
+			rec.PxPalID = strings.TrimSpace(pickString(m, "pxpalId"))
+			rec.PxPalBaseURL = strings.TrimRight(strings.TrimSpace(pickString(m, "pxpalBaseUrl")), "/")
 		}
 		id := newRecordID()
 		for seen[id] {
@@ -489,6 +505,37 @@ type Store struct {
 	mu      sync.RWMutex
 	path    string
 	records []Record
+	pending []pendingDelete
+}
+
+// normalizePendingDeletes 整理待同步删除清单：补齐 / 去重，并按远端 id 只保留一条。
+func normalizePendingDeletes(list []pendingDelete) []pendingDelete {
+	out := make([]pendingDelete, 0, len(list))
+	index := make(map[string]int, len(list))
+	for _, p := range list {
+		p.RemoteID = strings.TrimSpace(p.RemoteID)
+		if p.RemoteID == "" {
+			p.RemoteID = strings.TrimSpace(p.Record.PxPalID)
+		}
+		if p.RemoteID == "" {
+			continue
+		}
+		p.BaseURL = strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+		p.DeletedAt = strings.TrimSpace(p.DeletedAt)
+		p.Record.ID = ""
+		p.Record.PxPalID = p.RemoteID
+		p.Record.PxPalBaseURL = ""
+		if i, ok := index[p.RemoteID]; ok {
+			// 同一个远端记录只保留一条；地址明确的那条更有价值。
+			if out[i].BaseURL == "" && p.BaseURL != "" {
+				out[i] = p
+			}
+			continue
+		}
+		index[p.RemoteID] = len(out)
+		out = append(out, p)
+	}
+	return out
 }
 
 func OpenStore(path string) (*Store, error) {
@@ -502,6 +549,10 @@ func OpenStore(path string) (*Store, error) {
 			return nil, fmt.Errorf("数据文件 %s 解析失败：%w", path, perr)
 		}
 		st.records = recs
+		var file dataFile
+		if jerr := json.Unmarshal(b, &file); jerr == nil {
+			st.pending = normalizePendingDeletes(file.PendingDeletes)
+		}
 		// 统一写回一次（旧数据按 PxPal 默认值补齐缺省字段并更新数据文件版本）
 		if err := st.saveLocked(); err != nil {
 			return nil, err
@@ -512,6 +563,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	// 首次运行：没有内置默认数据，从空收藏开始（可通过「同步」从 PxPal 拉取）
 	st.records = []Record{}
+	st.pending = []pendingDelete{}
 	if err := st.saveLocked(); err != nil {
 		return nil, err
 	}
@@ -523,10 +575,11 @@ func (s *Store) saveLocked() error {
 		s.records = []Record{}
 	}
 	payload := dataFile{
-		Format:    "pxpal-local-data",
-		Version:   2,
-		UpdatedAt: time.Now().Format(time.RFC3339),
-		Records:   s.records,
+		Format:         "pxpal-local-data",
+		Version:        dataFileVersion,
+		UpdatedAt:      time.Now().Format(time.RFC3339),
+		Records:        s.records,
+		PendingDeletes: s.pending,
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -589,7 +642,8 @@ func (s *Store) Update(id string, fields map[string]any) (Record, error) {
 	}
 	rec.ID = id
 	old := s.records[idx]
-	rec.PxPalID = old.PxPalID // 编辑本地信息时保留与 PxPal 远端记录的对应关系
+	rec.PxPalID = old.PxPalID           // 编辑本地信息时保留与 PxPal 远端记录的对应关系
+	rec.PxPalBaseURL = old.PxPalBaseURL // 以及所属 PxPal 地址，供删除同步判断
 	s.records[idx] = rec
 	if err := s.saveLocked(); err != nil {
 		s.records[idx] = old
@@ -598,10 +652,11 @@ func (s *Store) Update(id string, fields map[string]any) (Record, error) {
 	return rec, nil
 }
 
-// SetPxPalID 记录本地记录对应的 PxPal 远端 id。仅用于同步定位，不改变收藏内容。
-// 找不到记录或 remoteID 为空时返回 false；写盘失败会回滚并返回错误。
-func (s *Store) SetPxPalID(localID, remoteID string) (bool, error) {
+// PxPalBaseURL 或 remoteID 为空表示保持 / 不记录对应字段；写盘失败会回滚并返回错误。
+// 找到本地记录时，也会取消该远端 id 之前残留的待同步删除。
+func (s *Store) SetPxPalLink(localID, remoteID, baseURL string) (bool, error) {
 	remoteID = strings.TrimSpace(remoteID)
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if strings.TrimSpace(localID) == "" || remoteID == "" {
 		return false, nil
 	}
@@ -617,19 +672,91 @@ func (s *Store) SetPxPalID(localID, remoteID string) (bool, error) {
 	if idx < 0 {
 		return false, nil
 	}
-	if s.records[idx].PxPalID == remoteID {
+	old := s.records[idx]
+	oldPending := append([]pendingDelete(nil), s.pending...)
+	changed := false
+	if s.records[idx].PxPalID != remoteID {
+		s.records[idx].PxPalID = remoteID
+		changed = true
+	}
+	if baseURL != "" && s.records[idx].PxPalBaseURL != baseURL {
+		s.records[idx].PxPalBaseURL = baseURL
+		changed = true
+	}
+	// 本地记录重新存在时，以本地记录为准，取消同一远端 id 的待删除操作。
+	if len(s.pending) > 0 {
+		filtered := make([]pendingDelete, 0, len(s.pending))
+		for _, p := range s.pending {
+			if p.RemoteID != remoteID {
+				filtered = append(filtered, p)
+			}
+		}
+		if len(filtered) != len(s.pending) {
+			s.pending = filtered
+			changed = true
+		}
+	}
+	if !changed {
 		return true, nil
 	}
-	old := s.records[idx]
-	s.records[idx].PxPalID = remoteID
 	if err := s.saveLocked(); err != nil {
 		s.records[idx] = old
+		s.pending = oldPending
 		return false, err
 	}
 	return true, nil
 }
 
-func (s *Store) Delete(id string) error {
+// SetPxPalID 记录本地记录对应的 PxPal 远端 id，保留已有 PxPal 地址。
+func (s *Store) SetPxPalID(localID, remoteID string) (bool, error) {
+	return s.SetPxPalLink(localID, remoteID, "")
+}
+
+// PendingDeletes 返回待同步删除清单的副本。
+func (s *Store) PendingDeletes() []pendingDelete {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]pendingDelete, len(s.pending))
+	copy(out, s.pending)
+	return out
+}
+
+// RemovePendingDeletes 在远端删除成功后移除对应待删除项；key 为远端记录 id。
+func (s *Store) RemovePendingDeletes(remoteIDs []string) error {
+	if len(remoteIDs) == 0 {
+		return nil
+	}
+	remove := make(map[string]bool, len(remoteIDs))
+	for _, id := range remoteIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			remove[id] = true
+		}
+	}
+	if len(remove) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make([]pendingDelete, 0, len(s.pending))
+	for _, p := range s.pending {
+		if !remove[p.RemoteID] {
+			next = append(next, p)
+		}
+	}
+	if len(next) == len(s.pending) {
+		return nil
+	}
+	old := s.pending
+	s.pending = next
+	if err := s.saveLocked(); err != nil {
+		s.pending = old
+		return err
+	}
+	return nil
+}
+
+// Delete 从本地移除记录；若该记录已关联 PxPal，则同时排队一条待确认的远端删除操作。
+func (s *Store) Delete(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idx := -1
@@ -640,15 +767,49 @@ func (s *Store) Delete(id string) error {
 		}
 	}
 	if idx < 0 {
-		return errNotFound
+		return false, errNotFound
 	}
-	old := append([]Record(nil), s.records...)
+	oldRecords := append([]Record(nil), s.records...)
+	oldPending := append([]pendingDelete(nil), s.pending...)
 	s.records = append(s.records[:idx], s.records[idx+1:]...)
-	if err := s.saveLocked(); err != nil {
-		s.records = old
-		return err
+	rec := oldRecords[idx]
+	queued := false
+	if remoteID := strings.TrimSpace(rec.PxPalID); remoteID != "" {
+		snapshot := rec
+		snapshot.ID = ""
+		snapshot.PxPalBaseURL = ""
+		tomb := pendingDelete{
+			Record:    snapshot,
+			RemoteID:  remoteID,
+			BaseURL:   strings.TrimRight(strings.TrimSpace(rec.PxPalBaseURL), "/"),
+			DeletedAt: time.Now().Format(time.RFC3339),
+		}
+		// 同一远端记录只保留一条；保留已有且更明确的地址。
+		replaced := false
+		for i := range s.pending {
+			if s.pending[i].RemoteID != remoteID {
+				continue
+			}
+			// 已有地址时不要被空地址覆盖；地址相同则可刷新快照。
+			if s.pending[i].BaseURL == "" && tomb.BaseURL != "" {
+				s.pending[i] = tomb
+			} else if s.pending[i].BaseURL == tomb.BaseURL {
+				s.pending[i] = tomb
+			}
+			replaced = true
+			break
+		}
+		if !replaced {
+			s.pending = append(s.pending, tomb)
+		}
+		queued = true
 	}
-	return nil
+	if err := s.saveLocked(); err != nil {
+		s.records = oldRecords
+		s.pending = oldPending
+		return false, err
+	}
+	return queued, nil
 }
 
 // Import 用导入文件的内容整体替换当前数据，替换前自动备份。
@@ -669,18 +830,35 @@ func (s *Store) Import(data []byte) (int, string, error) {
 	return len(recs), backupName, nil
 }
 
-// ReplaceAll 用给定记录整体替换当前数据（用于从 PxPal 拉取同步），替换前自动备份。
+// ReplaceAll 用给定记录整体替换当前数据，保留待同步删除清单，替换前自动备份。
 func (s *Store) ReplaceAll(records []Record) error {
 	if records == nil {
 		records = []Record{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.replaceAllLocked(records, s.pending)
+}
+
+// ReplaceAllWithPending 同时替换记录和待同步删除清单（用于从 PxPal 拉取时清理已完成 / 仍待推送的删除）。
+func (s *Store) ReplaceAllWithPending(records []Record, pending []pendingDelete) error {
+	if records == nil {
+		records = []Record{}
+	}
+	pending = normalizePendingDeletes(pending)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.replaceAllLocked(records, pending)
+}
+
+func (s *Store) replaceAllLocked(records []Record, pending []pendingDelete) error {
 	s.backupLocked()
-	old := s.records
+	oldRecords, oldPending := s.records, s.pending
 	s.records = records
+	s.pending = pending
 	if err := s.saveLocked(); err != nil {
-		s.records = old
+		s.records = oldRecords
+		s.pending = oldPending
 		return err
 	}
 	return nil
@@ -694,10 +872,11 @@ func (s *Store) backupLocked() string {
 	}
 	name := "pre-import-" + time.Now().Format("20060102-150405") + "-" + fmt.Sprintf("%03d", time.Now().Nanosecond()/1e6) + ".json"
 	payload := dataFile{
-		Format:    "pxpal-local-backup",
-		Version:   2,
-		UpdatedAt: time.Now().Format(time.RFC3339),
-		Records:   s.records,
+		Format:         "pxpal-local-backup",
+		Version:        dataFileVersion,
+		UpdatedAt:      time.Now().Format(time.RFC3339),
+		Records:        s.records,
+		PendingDeletes: s.pending,
 	}
 	b, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
@@ -828,8 +1007,9 @@ func (s *Store) ExportJSON() ([]byte, error) {
 		Records:        make([]Record, 0, len(recs)),
 	}
 	for _, r := range recs {
-		r.ID = ""      // 导出不含内部 id
-		r.PxPalID = "" // 远端映射只保存在本机数据文件，不随导入导出迁移
+		r.ID = ""           // 导出不含内部 id
+		r.PxPalID = ""      // 远端映射只保存在本机数据文件，不随导入导出迁移
+		r.PxPalBaseURL = "" // 所属 PxPal 地址同样只保存在本机
 		out.Records = append(out.Records, r)
 	}
 	var buf bytes.Buffer
