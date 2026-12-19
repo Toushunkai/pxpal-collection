@@ -541,6 +541,15 @@
     var collEl = $('#collection');
     var list = visibleRecords();
     var sorters = {
+      // 默认按购入日期倒序：最近购买的排在最前，未填写购入日期的排在最后。
+      'default': function (a, b) {
+        var da = datePart(a.acquisitionDate);
+        var db = datePart(b.acquisitionDate);
+        if (!da && !db) return 0;
+        if (!da) return 1;
+        if (!db) return -1;
+        return db.localeCompare(da);
+      },
       'name-asc': function (a, b) { return String(displayName(a)).localeCompare(String(displayName(b)), 'zh-Hans-CN'); },
       'name-desc': function (a, b) { return String(displayName(b)).localeCompare(String(displayName(a)), 'zh-Hans-CN'); },
       'price-desc': function (a, b) { return priceNum(b) - priceNum(a); },

@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.2.0"
+const appVersion = "1.2.1"
 
 //go:embed web/* meta.json
 var assets embed.FS
