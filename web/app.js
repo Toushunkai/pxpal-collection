@@ -2121,7 +2121,7 @@
       searchKeyEl.placeholder = hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key';
       initialSearchProvider = searchProviderEl.value;
       var statusEl = $('#ai-config-status', overlay);
-      if (statusEl && resp && resp.configured) statusEl.textContent = '已配置';
+      if (statusEl && resp) statusEl.textContent = resp.configured ? '已配置' : '尚未配置';
       return resp;
     }
 

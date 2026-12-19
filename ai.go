@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -114,8 +115,48 @@ func aiChatEndpoint(base string) string {
 	return base + "/chat/completions"
 }
 
+// isLocalAIBaseURL 判断接口是否指向本机或局域网地址；这类本地模型服务通常不需要 API Key。
+func isLocalAIBaseURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return false
+	}
+	if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
+}
+
+// aiRequiresAPIKey 返回当前模型配置是否必须有 API Key。
+// 本地 Ollama、本机 / 局域网接口不强制；其他远程服务未填 Key 时不算“已配置”。
+func aiRequiresAPIKey(cfg aiSettings) bool {
+	if strings.EqualFold(strings.TrimSpace(cfg.Provider), "ollama") {
+		return false
+	}
+	return !isLocalAIBaseURL(cfg.BaseURL)
+}
+
 func aiConfigured(cfg aiSettings) bool {
-	return strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.Model) != ""
+	if strings.TrimSpace(cfg.BaseURL) == "" || strings.TrimSpace(cfg.Model) == "" {
+		return false
+	}
+	return !aiRequiresAPIKey(cfg) || strings.TrimSpace(cfg.APIKey) != ""
+}
+
+func aiConfigHint(cfg aiSettings) string {
+	if aiRequiresAPIKey(cfg) {
+		return "请先配置 AI 接口地址、模型和 API Key"
+	}
+	return "请先配置 AI 接口地址和模型"
 }
 
 // handleAIConfig 读写本机 AI 设置。API Key 不回显；留空表示保持原 Key。
@@ -128,6 +169,7 @@ func (a *App) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 			"baseUrl":         cfg.BaseURL,
 			"model":           cfg.Model,
 			"hasApiKey":       strings.TrimSpace(cfg.APIKey) != "",
+			"requiresApiKey":  aiRequiresAPIKey(cfg),
 			"configured":      aiConfigured(cfg),
 			"webSearch":       cfg.webSearchEnabled(),
 			"searchProvider":  cfg.SearchProvider,
@@ -210,7 +252,7 @@ func (a *App) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "configured": aiConfigured(cfg),
+			"ok": true, "configured": aiConfigured(cfg), "requiresApiKey": aiRequiresAPIKey(cfg),
 			"hasApiKey": strings.TrimSpace(cfg.APIKey) != "", "hasSearchApiKey": strings.TrimSpace(cfg.SearchAPIKey) != "",
 		})
 	default:
@@ -983,7 +1025,7 @@ func (a *App) handleAIPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := loadAIConfig(a.dataPath)
 	if !aiConfigured(cfg) {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请先配置 AI 接口地址和模型", "code": "ai-not-configured"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": aiConfigHint(cfg), "code": "ai-not-configured"})
 		return
 	}
 	if _, err := validateAIBaseURL(cfg.BaseURL); err != nil {
