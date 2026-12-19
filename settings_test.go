@@ -48,6 +48,11 @@ func TestSettingsEntryWiring(t *testing.T) {
 	if !strings.Contains(string(index), `id="btn-settings"`) {
 		t.Fatal("web/index.html missing settings gear button")
 	}
+	settingsAt := strings.Index(string(index), `id="btn-settings"`)
+	syncAt := strings.Index(string(index), `id="btn-sync"`)
+	if settingsAt < 0 || syncAt < 0 || settingsAt > syncAt {
+		t.Fatal("settings button should be the leftmost action in the sidebar footer")
+	}
 	if strings.Contains(string(index), `id="btn-theme"`) {
 		t.Fatal("web/index.html still has the old sidebar theme button")
 	}

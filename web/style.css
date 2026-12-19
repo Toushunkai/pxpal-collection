@@ -1393,7 +1393,7 @@ html[data-theme="dark"] .side-panel { border-color: rgba(255, 255, 255, 0.09); }
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
 }
-.side-actions { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.side-actions { display: flex; align-items: center; justify-content: flex-start; gap: 18px; }
 .side-icon-btn {
   width: 34px;
   height: 34px;
