@@ -1,9 +1,9 @@
-# PxPal 收藏 · Windows 本地游戏盘管理（v1.4.6）
+# PxPal 收藏 · Windows 本地游戏盘管理（v1.4.7）
 
 一个 **单文件 Windows 小程序**：双击即可运行，无需安装 Node / Go / Python 等任何运行环境。
 界面在程序自己的窗口（内嵌 WebView2）中打开，支持导入 / 导出游戏盘数据、与 PxPal **双向同步**（拉取 / 推送，新增 / 修改 / 删除均先预览再确认），并可配置大模型按自然语言需求修改收藏。
 
-- **版本**：1.4.6
+- **版本**：1.4.7
 - **更新记录**：见仓库根目录 `CHANGELOG.md` 与 GitHub Release 说明
 - **程序**：`PxPalCollection.exe`（约 8.9MB，Windows 10/11 x64）
 - **默认数据**：首次启动为空收藏（0 条），不内置任何历史收藏记录；可通过「从 PxPal 同步」拉取，或导入 JSON / 手动添加
@@ -79,8 +79,7 @@
 | 添加 / 编辑 / 删除 | **点「添加游戏盘」先搜索游戏库并选中带封面的游戏，再进入添加表单**；搜索默认**直连 IGDB**，也可切换「通过 PxPal」；选中后自动带入游戏名称、游戏 ID、封面、可选平台。表单字段参照 PxPal：自定义名称、平台、版本、地区、所有权、获取状态、完整度、光盘/外盒/说明书成色、获取方式/来源、购入日期、购入价格（原币 + 币种 + 本币价格）、附加费用、存放位置备注、外置特典多选、外借信息、售出信息、收藏备注、获取备注；含条件校验（外币需本币价格、外借需填借给谁、金额需为数字等）。保留「不搜索，手动填写」作为兜底入口。**删除**：已关联 PxPal 的记录会在本地立即移除并排队远端删除，需在推送同步预览中再次确认；未关联 PxPal 的记录只删除本地 |
 | 空状态引导 | 首次打开（0 条）时显示「从 PxPal 同步」主按钮与「添加游戏盘」；筛选无结果时只显示「清除筛选」 |
 | 统计 | 侧栏实时显示全部 / 在架 / 已售出 / 已外借数量与各平台数量；主区副标题显示当前显示数 / 总数 / 平台数，并显示购入总成本 |
-| 导出 JSON | 在「设置 → 数据」中导出完整字段收藏数据（format `pxpal-records` v2，含新增必需 5 字段与全部字段），可再次导入，也可用于向 PxPal 新增 |
-| 导出 CSV | 在「设置 → 数据」中导出中文表头 + UTF-8 BOM 的 CSV，Excel 直接打开查看（**CSV 仅导出，不支持导入**） |
+| 导出 JSON | 在「设置 → 数据」中导出完整字段 JSON 收藏数据（format `pxpal-records` v2，含新增必需 5 字段与全部字段），可再次导入，也可用于向 PxPal 新增 |
 | 导入 JSON | 在「设置 → 数据」中选择文件；先预览条数与记录名，确认后整体覆盖；覆盖前自动备份原数据；旧版 5 字段导出文件仍可导入，缺失字段按 PxPal 网页默认值补齐 |
 | 自动备份 | 每次导入 / 从 PxPal 拉取写回 / AI 批量修改前备份到同目录 `backups\pre-import-*.json`，最多保留 20 份 |
 | **与 PxPal 双向同步（新增 + 修改 + 删除）** | 连接 PxPal（地址 + PIN）后选择方向，**两个方向都先预览新增 / 修改 / 删除的数量与清单、确认后才执行**：<br>· **从 PxPal 同步到本软件**：拉取 PxPal 新增记录，并用 PxPal 数据更新本地匹配记录；PxPal 上已删除且本地已关联的记录会列为「删除」，确认后才从本地移除；本地独有记录保留不删除；写入前自动备份<br>· **从本软件同步到 PxPal**：把本地新增记录写入 PxPal、把本地修改写回 PxPal 原记录，并把本软件已删除且已关联的记录列入待删除清单，确认后通过 `DELETE /api/disks/{id}` 删除；不删除 PxPal 上未被列出的记录<br>· 预览和结果都会显示新增 / 修改 / 删除数量；每条修改游戏都会列出字段明细（默认折叠），每条删除游戏都带红色「删除」标签；同步窗口高度固定、列表内部滚动、底部按钮始终可见；数量大时可搜索、筛选（仅修改 / 仅新增 / 仅删除），并每次渲染 50 条 |
@@ -281,7 +280,6 @@
 - **`avatar.png`**：从 PxPal `/api/avatar` 同步过来的 PSN 用户头像；不存在时界面显示应用图标兜底。
 - **WebView2 缓存**：位于 `%LocalAppData%\PxPalCollection\webview2`；旧版本若在 `%AppData%\PxPalCollection\webview2` 有缓存，启动时会尝试一次性整体迁移，保留主题、视图等本地设置。
 - 导出的 JSON 不含封面图片。**源码与发布版 exe / zip 均不内置封面图片**；封面通过记录里的 `gameIconUrl` 加载（需联网），未填写或加载失败时显示渐变色首字母封面。
-- 导出 CSV 为中文表头的完整字段（平台/版本/地区/成色/购入/售出/外借/特典/备注/总成本/净成本等，带 UTF-8 BOM），仅用于查看，不支持导入。
 
 ## 命令行参数（可选）
 
@@ -352,7 +350,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 
 本地接口一览（仅供调试）：`GET /api/ping`、`GET /api/records`、`POST /api/records`、
 `PUT /api/records/{id}`、`DELETE /api/records/{id}`、`POST /api/import`、
-`GET /api/export?format=json|csv`、`POST /api/sync/preview`、`POST /api/sync/apply`、
+`GET /api/export?format=json`、`POST /api/sync/preview`、`POST /api/sync/apply`、
 `POST /api/sync/pull/preview`、`POST /api/sync/pull/apply`、`POST /api/remote/login`、
 `GET /api/remote/search`、`POST /api/igdb/search`、`POST /api/igdb/test`、
 `GET/POST /api/igdb/config`、`GET/POST /api/pxpal/config`、`GET /api/avatar`、`GET /api/about`、`POST /api/quit`。
@@ -363,7 +361,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 每次更新前：提升版本号 → 更新 `VERSION` / `appVersion` / README → 在 `CHANGELOG.md` 增加对应 `## vX.Y.Z - 日期` 段落 → 把 `app.manifest` 的 `assemblyIdentity` 改为 `X.Y.Z.0` 并重新生成 `rsrc_windows_amd64.syso` → 重新编译并生成 `dist/PxPalCollection-vX.Y.Z-win64.zip`。
 - 提交并推送后，`.github/workflows/release.yml` 会读取 `VERSION`，从 `CHANGELOG.md` 提取对应版本段落作为 Release 说明，并创建 / 更新 GitHub Release 附件。
 
-## 已验证项（v1.4.6）
+## 已验证项（v1.4.7）
 
 - Go 单元测试 / `go vet` 全部通过：AI 配置读写 / API Key 不泄露 / 模拟模型端到端预览与应用、AI 修改范围与字段校验、备份与过期检查；新增 / 修改 / 删除计划、逐字段修改清单（含日期与选项标签）、远端 id 匹配、更新接口回退、推送请求体、拉取计划、IGDB 平台映射与封面地址、统一配置文件读写 / 迁移 / 损坏回退。
 - 本地模拟 PxPal 服务的双向同步测试：空本地拉取、再次拉取无增量、修改本地价格后推送预览「修改 1 条」、应用时调用更新接口并回写远端 id、导入导出不携带远端 id。
@@ -382,6 +380,6 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 添加游戏盘：先搜索游戏库再选封面，选中后自动带入名称 / 游戏 ID / 封面 / 平台并保存；直连 IGDB 与通过 PxPal 两种方式可切换；直连 IGDB 的代理测试、空查询提示、配置回填正常。
 - 界面：PxPal 风格侧栏 / 主面板、状态与平台筛选、7 列网格（窄屏 4 列）、列表视图、右侧详情检查器（返回 / 编辑 / 删除 / Esc）、同步弹窗与搜索弹窗、空状态、深色主题、PSN 头像同步均验证通过；侧栏底部只保留设置 / 同步 / AI / 光盘盒四个按钮，且整体左对齐；无 console 报错、无失败请求。
 - 配置与窗口：窗口大小与 IGDB 设置写入同一 `pxpal-config.json` 且互不覆盖；旧 `pxpal-window.json` 与旧 localStorage 设置可迁移；窗口尺寸逻辑有单元测试。
-- 设置界面：无头浏览器（暗色 1280×800）检查「外观 / 数据 / 连接 / AI 与搜索 / 关于」五个页签；主题与光盘盒开关即时生效并写入 localStorage，PxPal / IGDB / AI 表单保存写入 `pxpal-config.json`；关于页显示版本与本地路径；「数据」页提供导入 JSON / 导出 JSON / 导出 CSV，导出已实际触发下载；AI 修改弹窗和 IGDB 搜索弹窗中的配置表单已移除，改为设置摘要与设置入口；`/api/about` 有 Go 测试，`settings_test.go` 校验设置入口接线。
+- 设置界面：无头浏览器（暗色 1280×800）检查「外观 / 数据 / 连接 / AI 与搜索 / 关于」五个页签；主题与光盘盒开关即时生效并写入 localStorage，PxPal / IGDB / AI 表单保存写入 `pxpal-config.json`；关于页显示版本与本地路径；「数据」页提供导入 JSON / 导出 JSON，导出已实际触发下载；AI 修改弹窗和 IGDB 搜索弹窗中的配置表单已移除，改为设置摘要与设置入口；`/api/about` 有 Go 测试，`settings_test.go` 校验设置入口接线。
 - IGDB 申请教程：设置页教程按钮打开独立弹窗，关闭后设置界面保持原状态；弹窗显示申请入口、申请步骤、字段填写说明、Redirect URL `https://localhost:8080/callback` 与 Twitch 手机验证说明；教程中的 Twitch / 5SIM 链接通过 `/api/open-url` 在系统默认浏览器打开，接口白名单仅允许 `dev.twitch.tv` 和 `5sim.net`，白名单有 Go 测试。
 - **说明**：以上运行测试在 Linux 环境用同一套 Go 源码 + 相同参数编译的 Linux 版完成；Windows exe 由同一源码交叉编译（含图标资源），未在真实 Windows 桌面环境运行验证（WebView2 窗口、启动加载界面的窗口显示时机、资源管理器图标、窗口大小等 Windows 原生行为未实机验证）。

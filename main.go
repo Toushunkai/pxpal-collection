@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.4.6"
+const appVersion = "1.4.7"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -650,32 +650,19 @@ func (a *App) handleImport(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleExport(w http.ResponseWriter, r *http.Request) {
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
-	if format == "" {
-		format = "json"
-	}
-	stamp := time.Now().Format("20060102-150405")
-	var b []byte
-	var err error
-	switch format {
-	case "json":
-		b, err = a.store.ExportJSON()
-	case "csv":
-		b, err = a.store.ExportCSV()
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "不支持的导出格式（仅支持 json / csv）"})
+	if format != "" && format != "json" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "不支持的导出格式（仅支持 JSON）"})
 		return
 	}
+	stamp := time.Now().Format("20060102-150405")
+	b, err := a.store.ExportJSON()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "导出失败：" + err.Error()})
 		return
 	}
-	filename := fmt.Sprintf("pxpal-discs-%s.%s", stamp, format)
+	filename := fmt.Sprintf("pxpal-discs-%s.json", stamp)
 	h := w.Header()
-	if format == "csv" {
-		h.Set("Content-Type", "text/csv; charset=utf-8")
-	} else {
-		h.Set("Content-Type", "application/json; charset=utf-8")
-	}
+	h.Set("Content-Type", "application/json; charset=utf-8")
 	h.Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	h.Set("Cache-Control", "no-store")

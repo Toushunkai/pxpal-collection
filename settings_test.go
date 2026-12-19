@@ -75,6 +75,16 @@ func TestOpenURLRejectsForeignHost(t *testing.T) {
 	}
 }
 
+func TestExportRejectsCSV(t *testing.T) {
+	app := &App{}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/export?format=csv", nil)
+	app.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestSettingsEntryWiring(t *testing.T) {
 	index, err := os.ReadFile("web/index.html")
 	if err != nil {
@@ -127,6 +137,9 @@ func TestSettingsEntryWiring(t *testing.T) {
 	}
 	if strings.Contains(string(appJS), `id="gs-igdb-id"`) {
 		t.Fatal("web/app.js still renders IGDB credential fields in the add-search dialog")
+	}
+	if strings.Contains(string(appJS), `settings-export-csv`) {
+		t.Fatal("web/app.js still renders the CSV export button")
 	}
 	if strings.Contains(string(appJS), `href="https://dev.twitch.tv/console/apps"`) {
 		t.Fatal("web/app.js still renders the old Twitch console apps link")

@@ -2215,12 +2215,8 @@
                   '<div class="settings-row-copy"><b>导出 JSON</b><span>完整字段，可再次导入</span></div>' +
                   '<button type="button" class="btn" id="settings-export-json">导出</button>' +
                 '</div>' +
-                '<div class="settings-row">' +
-                  '<div class="settings-row-copy"><b>导出 CSV</b><span>中文表头，方便用 Excel 直接查看</span></div>' +
-                  '<button type="button" class="btn" id="settings-export-csv">导出</button>' +
-                '</div>' +
               '</div>' +
-              '<p class="settings-note">CSV 仅支持导出，不能导入；导入 / 拉取 / AI 修改前会自动备份到数据目录的 backups 文件夹。</p>' +
+              '<p class="settings-note">导入 / 拉取 / AI 修改前会自动备份到数据目录的 backups 文件夹。</p>' +
             '</section>' +
             '<section class="settings-panel" data-settings-panel="connections" hidden>' +
               '<p class="settings-lead">连接信息只保存在本机。PxPal 登录 PIN 只在本次运行中保留，不写入磁盘。</p>' +
@@ -2364,9 +2360,7 @@
       dataImportBtn.addEventListener('click', function () { fileInput.click(); });
     }
     var dataExportJsonBtn = $('#settings-export-json', overlay);
-    if (dataExportJsonBtn) dataExportJsonBtn.addEventListener('click', function () { exportData('json'); });
-    var dataExportCsvBtn = $('#settings-export-csv', overlay);
-    if (dataExportCsvBtn) dataExportCsvBtn.addEventListener('click', function () { exportData('csv'); });
+    if (dataExportJsonBtn) dataExportJsonBtn.addEventListener('click', function () { exportData(); });
 
     // PxPal 地址。
     var pxpalSave = $('#settings-pxpal-save', overlay);
@@ -2629,9 +2623,9 @@
     var p = function (n) { return String(n).padStart(2, '0'); };
     return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
   }
-  async function exportData(format) {
+  async function exportData() {
     try {
-      var res = await fetch('/api/export?format=' + encodeURIComponent(format));
+      var res = await fetch('/api/export?format=json');
       if (!res.ok) {
         var msg = 'HTTP ' + res.status;
         try {
@@ -2643,7 +2637,7 @@
       var blob = await res.blob();
       var cd = res.headers.get('content-disposition') || '';
       var m = /filename="?([^";]+)"?/i.exec(cd);
-      var name = m && m[1] ? m[1] : 'pxpal-discs-' + stamp() + '.' + format;
+      var name = m && m[1] ? m[1] : 'pxpal-discs-' + stamp() + '.json';
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
@@ -2653,7 +2647,7 @@
       a.click();
       a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      toast('已导出 ' + format.toUpperCase() + '：' + name, 'ok');
+      toast('已导出 JSON：' + name, 'ok');
     } catch (err) {
       toast('导出失败：' + ((err && err.message) || '未知错误'), 'error');
     }

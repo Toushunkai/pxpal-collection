@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
-	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -119,7 +117,7 @@ var enumDefaults = map[string]string{
 	"acquisitionMethod": "PURCHASE",
 }
 
-// ---------- meta 标签（用于 CSV 与前端服务） ----------
+// ---------- meta 标签（用于前端服务） ----------
 
 var (
 	metaLabelsMu   sync.RWMutex
@@ -1000,83 +998,6 @@ func (s *Store) backupLocked() string {
 	return name
 }
 
-// ---------- 成本计算（供 CSV 导出使用，与前端逻辑一致） ----------
-
-func num(v string) (float64, bool) {
-	s := strings.TrimSpace(v)
-	if s == "" || !priceRe.MatchString(s) {
-		return 0, false
-	}
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, false
-	}
-	return f, true
-}
-
-func fmtMoney(n float64) string {
-	r := float64(int64(n*100+sign(n)*0.5)) / 100
-	if r == 0 {
-		return "0"
-	}
-	return strconv.FormatFloat(r, 'f', -1, 64)
-}
-
-func sign(n float64) float64 {
-	if n < 0 {
-		return -1
-	}
-	return 1
-}
-
-func purchaseLocal(rec Record) (float64, bool) {
-	cur := strings.TrimSpace(rec.PriceCurrency)
-	if cur == "" {
-		cur = localCurrency()
-	}
-	if strings.EqualFold(cur, localCurrency()) {
-		return num(rec.PurchasePrice)
-	}
-	if v, ok := num(rec.LocalizedPrice); ok {
-		return v, true
-	}
-	return 0, false
-}
-
-func totalCost(rec Record) (float64, bool) {
-	p, ok := purchaseLocal(rec)
-	if !ok {
-		return 0, false
-	}
-	add, _ := num(rec.AdditionalCosts)
-	return p + add, true
-}
-
-func soldLocal(rec Record) (float64, bool) {
-	cur := strings.TrimSpace(rec.SoldSelectedCurrency)
-	if cur == "" {
-		cur = strings.TrimSpace(rec.PriceCurrency)
-	}
-	if cur == "" || strings.EqualFold(cur, localCurrency()) {
-		return num(rec.SoldPrice)
-	}
-	return num(rec.SoldLocalizedPrice)
-}
-
-func netCost(rec Record) (float64, bool) {
-	t, ok := totalCost(rec)
-	if !ok {
-		return 0, false
-	}
-	if !rec.IsSold {
-		return t, true
-	}
-	if s, ok := soldLocal(rec); ok {
-		return t - s, true
-	}
-	return t, true
-}
-
 // ---------- 导出 ----------
 
 type exportFile struct {
@@ -1113,63 +1034,6 @@ func (s *Store) ExportJSON() ([]byte, error) {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(out); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (s *Store) ExportCSV() ([]byte, error) {
-	recs := s.List()
-	var buf bytes.Buffer
-	buf.Write([]byte{0xEF, 0xBB, 0xBF}) // UTF-8 BOM，Excel 直接打开不乱码
-	w := csv.NewWriter(&buf)
-	w.UseCRLF = true
-	header := []string{
-		"游戏ID", "游戏名", "自定义名称", "平台", "版本", "地区", "所有权", "获取状态", "完整度",
-		"光盘成色", "外盒成色", "说明书成色", "获取方式", "获取来源", "购入日期",
-		"购入价格", "币种", "本币价格", "附加费用", "总成本(CNY)", "净成本(CNY)",
-		"是否售出", "售出日期", "售出价格", "售出币种", "售出本币价格", "售给", "售出备注",
-		"是否外借", "借给", "借出日期", "外置特典", "特典备注", "收藏备注", "获取备注", "位置备注", "封面URL",
-	}
-	if err := w.Write(header); err != nil {
-		return nil, err
-	}
-	yesNo := func(b bool) string {
-		if b {
-			return "是"
-		}
-		return "否"
-	}
-	for _, r := range recs {
-		bonus := make([]string, 0, len(r.BonusItems))
-		for _, b := range r.BonusItems {
-			bonus = append(bonus, labelOf("bonusItems", b))
-		}
-		totalStr, netStr := "", ""
-		if v, ok := totalCost(r); ok {
-			totalStr = fmtMoney(v)
-		}
-		if v, ok := netCost(r); ok {
-			netStr = fmtMoney(v)
-		}
-		row := []string{
-			r.GameID, r.GameName, r.CustomName,
-			labelOf("platforms", r.Platform), labelOf("editions", r.GameEdition), labelOf("regions", r.Region),
-			labelOf("ownershipTypes", r.OwnershipType), labelOf("acquisitionStates", r.AcquisitionState),
-			labelOf("completeness", r.Completeness),
-			labelOf("conditions", r.DiscCondition), labelOf("conditions", r.BoxCondition), labelOf("conditions", r.ManualCondition),
-			labelOf("acquisitionMethods", r.AcquisitionMethod), r.AcquisitionSource, r.AcquisitionDate,
-			r.PurchasePrice, r.PriceCurrency, r.LocalizedPrice, r.AdditionalCosts, totalStr, netStr,
-			yesNo(r.IsSold), r.SoldDate, r.SoldPrice, r.SoldSelectedCurrency, r.SoldLocalizedPrice, r.SoldTo, r.SoldNotes,
-			yesNo(r.IsLentOut), r.LentToName, r.LentDate, strings.Join(bonus, " / "), r.BonusNotes,
-			r.CollectorNotes, r.AcquisitionNotes, r.LocationNotes, r.GameIconURL,
-		}
-		if err := w.Write(row); err != nil {
-			return nil, err
-		}
-	}
-	w.Flush()
-	if err := w.Error(); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
