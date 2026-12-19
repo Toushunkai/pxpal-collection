@@ -40,6 +40,40 @@ func TestAboutEndpoint(t *testing.T) {
 	}
 }
 
+func TestAllowedExternalURL(t *testing.T) {
+	for _, raw := range []string{
+		"https://dev.twitch.tv/console/apps",
+		"https://dev.twitch.tv/console/apps/create",
+		"https://dev.twitch.tv/docs/authentication/register-app",
+	} {
+		if _, ok := allowedExternalURL(raw); !ok {
+			t.Fatalf("allowedExternalURL(%q) = false, want true", raw)
+		}
+	}
+	for _, raw := range []string{
+		"",
+		"http://dev.twitch.tv/console/apps",
+		"https://evil.example/console/apps",
+		"https://dev.twitch.tv.evil.example/console/apps",
+		"javascript:alert(1)",
+		"https://localhost:8080/callback",
+	} {
+		if _, ok := allowedExternalURL(raw); ok {
+			t.Fatalf("allowedExternalURL(%q) = true, want false", raw)
+		}
+	}
+}
+
+func TestOpenURLRejectsForeignHost(t *testing.T) {
+	app := &App{dataPath: filepath.Join(t.TempDir(), "pxpal-data.json")}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/open-url", strings.NewReader(`{"url":"https://evil.example/"}`))
+	app.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestSettingsEntryWiring(t *testing.T) {
 	index, err := os.ReadFile("web/index.html")
 	if err != nil {
@@ -75,6 +109,11 @@ func TestSettingsEntryWiring(t *testing.T) {
 		`data-settings-panel="about"`,
 		`settings-import-json`,
 		`settings-export-json`,
+		`settings-igdb-guide`,
+		`settings-igdb-tutorial`,
+		`https://localhost:8080/callback`,
+		`data-external-url`,
+		`/api/open-url`,
 	} {
 		if !strings.Contains(string(appJS), want) {
 			t.Fatalf("web/app.js missing settings wiring %q", want)

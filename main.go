@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.4.2"
+const appVersion = "1.4.3"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -149,6 +149,15 @@ func shouldOpen(noOpen, force bool) bool {
 		return true
 	}
 	return runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+}
+
+// allowedExternalURL 只允许打开白名单内的外部链接，避免把任意 URL 交给系统默认浏览器。
+func allowedExternalURL(raw string) (string, bool) {
+	u, err := url.ParseRequestURI(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || !strings.EqualFold(u.Hostname(), "dev.twitch.tv") {
+		return "", false
+	}
+	return u.String(), true
 }
 
 func openBrowser(u string) {
@@ -522,6 +531,30 @@ func (a *App) handler() http.Handler {
 				"dataPath":   a.dataPath,
 				"configPath": configFilePath(a.dataPath),
 			})
+		case p == "/api/open-url":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w)
+				return
+			}
+			b, err := readBody(r, 64<<10)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			var req struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(b, &req); err != nil {
+				writeStoreError(w, verr("请求格式不正确"))
+				return
+			}
+			target, ok := allowedExternalURL(req.URL)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "不支持的链接"})
+				return
+			}
+			openBrowser(target)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		case p == "/api/quit":
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w)

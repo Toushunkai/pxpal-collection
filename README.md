@@ -1,9 +1,9 @@
-# PxPal 收藏 · Windows 本地游戏盘管理（v1.4.2）
+# PxPal 收藏 · Windows 本地游戏盘管理（v1.4.3）
 
 一个 **单文件 Windows 小程序**：双击即可运行，无需安装 Node / Go / Python 等任何运行环境。
 界面在程序自己的窗口（内嵌 WebView2）中打开，支持导入 / 导出游戏盘数据、与 PxPal **双向同步**（拉取 / 推送，新增 / 修改 / 删除均先预览再确认），并可配置大模型按自然语言需求修改收藏。
 
-- **版本**：1.4.2
+- **版本**：1.4.3
 - **更新记录**：见仓库根目录 `CHANGELOG.md` 与 GitHub Release 说明
 - **程序**：`PxPalCollection.exe`（约 8.9MB，Windows 10/11 x64）
 - **默认数据**：首次启动为空收藏（0 条），不内置任何历史收藏记录；可通过「从 PxPal 同步」拉取，或导入 JSON / 手动添加
@@ -38,6 +38,8 @@
 ![设置界面](docs/screenshots/settings.png)
 
 ![设置数据页](docs/screenshots/settings-data.png)
+
+![IGDB 申请教程](docs/screenshots/settings-igdb-tutorial.png)
 
 ## 快速开始
 
@@ -84,7 +86,7 @@
 | **与 PxPal 双向同步（新增 + 修改 + 删除）** | 连接 PxPal（地址 + PIN）后选择方向，**两个方向都先预览新增 / 修改 / 删除的数量与清单、确认后才执行**：<br>· **从 PxPal 同步到本软件**：拉取 PxPal 新增记录，并用 PxPal 数据更新本地匹配记录；PxPal 上已删除且本地已关联的记录会列为「删除」，确认后才从本地移除；本地独有记录保留不删除；写入前自动备份<br>· **从本软件同步到 PxPal**：把本地新增记录写入 PxPal、把本地修改写回 PxPal 原记录，并把本软件已删除且已关联的记录列入待删除清单，确认后通过 `DELETE /api/disks/{id}` 删除；不删除 PxPal 上未被列出的记录<br>· 预览和结果都会显示新增 / 修改 / 删除数量；每条修改游戏都会列出字段明细（默认折叠），每条删除游戏都带红色「删除」标签；同步窗口高度固定、列表内部滚动、底部按钮始终可见；数量大时可搜索、筛选（仅修改 / 仅新增 / 仅删除），并每次渲染 50 条 |
 | **AI 修改收藏** | 模型与联网搜索在「设置 → AI 与搜索」中配置（DeepSeek / OpenAI / OpenRouter / 硅基流动 / Moonshot / 本地 Ollama / 自定义；Bing RSS / Tavily / Brave / SearXNG）。点击侧栏的 ✨ 按钮，用自然语言指定「当前显示」或「全部收藏」的修改需求；AI 只生成建议，界面逐条列出要修改的游戏和字段变更（修改前 → 修改后），确认后才写入本地数据并自动备份；API Key 只保存在本机配置文件，不回显到页面；一次最多处理 200 条记录 |
 | 界面 | 浅色 / 深色主题、PxPal 风格玻璃面板与冷色渐变背景、侧栏可折叠、窄窗口抽屉 + 4 列网格、Toast 提示 |
-| 设置 | 从侧栏右下工具按钮进入独立设置界面，分「外观 / 数据 / 连接 / AI 与搜索 / 关于」：主题、光盘盒渲染、导入 / 导出、PxPal 地址、IGDB 凭据 / 代理、AI 模型与联网搜索、数据文件 / 配置文件路径。常用动作（设置 / 同步 / AI / 光盘盒）保留在侧栏底部单独按键 |
+| 设置 | 从侧栏右下工具按钮进入独立设置界面，分「外观 / 数据 / 连接 / AI 与搜索 / 关于」：主题、光盘盒渲染、导入 / 导出、PxPal 地址、IGDB 凭据 / 代理与「IGDB 申请教程」、AI 模型与联网搜索、数据文件 / 配置文件路径。教程内 Twitch 申请地址和新建应用链接可直接在默认浏览器打开。常用动作（设置 / 同步 / AI / 光盘盒）保留在侧栏底部单独按键 |
 | 本地服务 | 只监听 `127.0.0.1`，数据保存在本机；页面在程序自己的窗口（内嵌 WebView2）中打开 |
 | 启动加载界面 | 启动时先显示带应用图标的加载界面：应用名、图标、载入提示、进度条、本地数据说明与版本号；浅色 / 深色跟随当前主题，数据与元数据加载完成后淡出。WebView2 首屏就绪前主窗口保持隐藏，避免启动白屏；页面回调异常时 3 秒后兜底显示窗口 |
 | 程序窗口 | 内嵌 WebView2 的原生窗口，带自定义图标与标题「PxPal 收藏」；**自动记住上次调整后的窗口大小**（保存于数据目录的 `pxpal-config.json`，下次启动按该大小居中打开；最小化/最大化不覆盖普通大小）；关闭窗口即退出；缺少 WebView2 运行时自动回退到系统浏览器 |
@@ -242,6 +244,7 @@
 
 1. 在搜索弹窗输入游戏名称并搜索。搜索支持两种方式：
    - **直连 IGDB（默认）**：不经过 PxPal，由本软件后端直接请求 IGDB。需要 Twitch 应用凭据：到 [dev.twitch.tv](https://dev.twitch.tv/console/apps) 创建应用（需先开启 Twitch 账号两步验证）后可获得 **Client ID / Client Secret**，在「设置 → 连接」中填写。
+     - 设置页提供「IGDB 申请教程」按钮，展开后可直接打开 Twitch 开发者控制台；其中 Redirect URL 填 `https://localhost:8080/callback`（程序不使用 OAuth 回调，仅 Twitch 表单必填）。
      - Client ID / Client Secret / 代理地址会自动保存到本机数据目录的 **`pxpal-config.json`**；搜索弹窗会直接使用已保存的凭据。该文件仅保存在本机，其中包含 Client Secret，请注意不要外传。
      - 也可以用环境变量 `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET`；设置后「设置 → 连接」中的两个输入框可以留空，搜索弹窗会直接使用环境变量。
      - **网络受限 / 大陆网络**：直连需要访问 Twitch 授权域名 `id.twitch.tv` 和 `api.igdb.com`，其中 `id.twitch.tv` 常被屏蔽或超时；可在「设置 → 连接」填写代理。代理设置使用 **协议下拉（SOCKS5 / HTTP）+「代理地址和端口」**：例如 v2ray 选 SOCKS5，地址填 `127.0.0.1:1080`（配置文件中保存为 `socks5://127.0.0.1:1080`）；留空则使用环境变量 `HTTPS_PROXY` / `HTTP_PROXY`。如果浏览器能打开但本软件不能，通常是系统代理没有被后端使用，建议填写代理地址或使用 TUN 模式。
@@ -359,7 +362,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 每次更新前：提升版本号 → 更新 `VERSION` / `appVersion` / README → 在 `CHANGELOG.md` 增加对应 `## vX.Y.Z - 日期` 段落 → 把 `app.manifest` 的 `assemblyIdentity` 改为 `X.Y.Z.0` 并重新生成 `rsrc_windows_amd64.syso` → 重新编译并生成 `dist/PxPalCollection-vX.Y.Z-win64.zip`。
 - 提交并推送后，`.github/workflows/release.yml` 会读取 `VERSION`，从 `CHANGELOG.md` 提取对应版本段落作为 Release 说明，并创建 / 更新 GitHub Release 附件。
 
-## 已验证项（v1.4.2）
+## 已验证项（v1.4.3）
 
 - Go 单元测试 / `go vet` 全部通过：AI 配置读写 / API Key 不泄露 / 模拟模型端到端预览与应用、AI 修改范围与字段校验、备份与过期检查；新增 / 修改 / 删除计划、逐字段修改清单（含日期与选项标签）、远端 id 匹配、更新接口回退、推送请求体、拉取计划、IGDB 平台映射与封面地址、统一配置文件读写 / 迁移 / 损坏回退。
 - 本地模拟 PxPal 服务的双向同步测试：空本地拉取、再次拉取无增量、修改本地价格后推送预览「修改 1 条」、应用时调用更新接口并回写远端 id、导入导出不携带远端 id。
@@ -379,4 +382,5 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 界面：PxPal 风格侧栏 / 主面板、状态与平台筛选、7 列网格（窄屏 4 列）、列表视图、右侧详情检查器（返回 / 编辑 / 删除 / Esc）、同步弹窗与搜索弹窗、空状态、深色主题、PSN 头像同步均验证通过；侧栏底部只保留设置 / 同步 / AI / 光盘盒四个按钮，且整体左对齐；无 console 报错、无失败请求。
 - 配置与窗口：窗口大小与 IGDB 设置写入同一 `pxpal-config.json` 且互不覆盖；旧 `pxpal-window.json` 与旧 localStorage 设置可迁移；窗口尺寸逻辑有单元测试。
 - 设置界面：无头浏览器（暗色 1280×800）检查「外观 / 数据 / 连接 / AI 与搜索 / 关于」五个页签；主题与光盘盒开关即时生效并写入 localStorage，PxPal / IGDB / AI 表单保存写入 `pxpal-config.json`；关于页显示版本与本地路径；「数据」页提供导入 JSON / 导出 JSON / 导出 CSV，导出已实际触发下载；AI 修改弹窗和 IGDB 搜索弹窗中的配置表单已移除，改为设置摘要与设置入口；`/api/about` 有 Go 测试，`settings_test.go` 校验设置入口接线。
+- IGDB 申请教程：设置页教程按钮可展开 / 收起，显示申请地址、申请步骤、字段填写说明与 Redirect URL `https://localhost:8080/callback`；教程中的链接通过 `/api/open-url` 在系统默认浏览器打开，接口仅允许 `https://dev.twitch.tv` 域名，白名单有 Go 测试。
 - **说明**：以上运行测试在 Linux 环境用同一套 Go 源码 + 相同参数编译的 Linux 版完成；Windows exe 由同一源码交叉编译（含图标资源），未在真实 Windows 桌面环境运行验证（WebView2 窗口、启动加载界面的窗口显示时机、资源管理器图标、窗口大小等 Windows 原生行为未实机验证）。

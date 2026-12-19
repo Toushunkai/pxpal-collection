@@ -517,6 +517,16 @@
     return data;
   }
 
+  // 设置界面里的外部链接通过本机接口打开系统默认浏览器，避免 WebView2 离开当前页面。
+  async function openExternalURL(url) {
+    if (!url) return;
+    try {
+      await api('/api/open-url', { method: 'POST', body: JSON.stringify({ url: url }) });
+    } catch (err) {
+      toast('无法打开链接：' + ((err && err.message) || '未知错误'), 'error');
+    }
+  }
+
   // ---------- Toast ----------
   function toast(message, kind) {
     var root = $('#toast-root');
@@ -2192,7 +2202,32 @@
                 '</div>' +
               '</div>' +
               '<div class="settings-card">' +
-                '<div class="settings-card-head"><b>IGDB 直连搜索</b><span>在添加游戏盘搜索游戏库时使用，需要 Twitch 应用凭据。</span></div>' +
+                '<div class="settings-card-head settings-card-head-row">' +
+                  '<div><b>IGDB 直连搜索</b><span>在添加游戏盘搜索游戏库时使用，需要 Twitch 应用凭据。</span></div>' +
+                  '<button type="button" class="btn settings-guide-btn" id="settings-igdb-guide" aria-expanded="false" aria-controls="settings-igdb-tutorial">IGDB 申请教程</button>' +
+                '</div>' +
+                '<div class="settings-tutorial" id="settings-igdb-tutorial" hidden>' +
+                  '<p><b>申请地址</b></p>' +
+                  '<p><a class="settings-link" href="https://dev.twitch.tv/console/apps" target="_blank" rel="noopener noreferrer" data-external-url="https://dev.twitch.tv/console/apps">https://dev.twitch.tv/console/apps</a><br>' +
+                  '<a class="settings-link" href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener noreferrer" data-external-url="https://dev.twitch.tv/console/apps/create">新建应用（Register Your Application）</a></p>' +
+                  '<p><b>申请步骤</b></p>' +
+                  '<ol>' +
+                    '<li>使用已开启两步验证的 Twitch 账号登录，点击 <b>Register Your Application</b>。</li>' +
+                    '<li>按以下内容填写：' +
+                      '<ul>' +
+                        '<li><b>Name</b>：PxPalCollection（也可填其他不重复名称）</li>' +
+                        '<li><b>OAuth Redirect URLs</b>：<code>https://localhost:8080/callback</code>（本程序不使用 OAuth 回调，仅 Twitch 表单必填）</li>' +
+                        '<li><b>Category</b>：Application Integration（如没有该选项，请选择 Other 或最接近的类别）</li>' +
+                        '<li><b>Client Type</b>：Confidential（必须选这项，否则无法生成 Client Secret）</li>' +
+                      '</ul>' +
+                    '</li>' +
+                    '<li>点击 <b>Create</b> 创建应用，进入应用后复制 <b>Client ID</b>。</li>' +
+                    '<li>点击 <b>New Secret</b> 生成并复制 <b>Client Secret</b>（通常只显示一次）。</li>' +
+                    '<li>回到本设置填写：<b>IGDB Client ID</b> 填 Client ID，<b>IGDB Client Secret</b> 填 Client Secret。</li>' +
+                    '<li>填写后点击「测试连接」；测试会先保存当前配置，再检查网络与凭据。也可以先点「保存配置」。</li>' +
+                  '</ol>' +
+                  '<p class="form-hint" style="margin:10px 0 0">Client Secret 只保存在本机 pxpal-config.json，不会回显；重新生成 Secret 后旧值立即失效。无需填 Twitch 密码；代理仅在直连失败时需要。</p>' +
+                '</div>' +
                 '<div class="settings-form">' +
                   '<div class="row2">' +
                     '<div class="field"><label for="settings-igdb-id">IGDB Client ID</label><input class="input" id="settings-igdb-id" autocomplete="off" placeholder="Twitch Client ID" value="' + esc(igdbCfg.clientId || '') + '"></div>' +
@@ -2288,6 +2323,21 @@
       settingsCase.addEventListener('change', function () { setCaseRender(settingsCase.checked); });
     }
     syncCaseToggle();
+
+    // IGDB 申请教程：按钮展开 / 收起，不离开设置界面。
+    var igdbGuideBtn = $('#settings-igdb-guide', overlay);
+    var igdbGuidePanel = $('#settings-igdb-tutorial', overlay);
+    if (igdbGuideBtn && igdbGuidePanel) {
+      igdbGuideBtn.addEventListener('click', function () {
+        var opening = igdbGuidePanel.hidden;
+        igdbGuidePanel.hidden = !opening;
+        igdbGuideBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        igdbGuideBtn.textContent = opening ? '收起教程' : 'IGDB 申请教程';
+        if (opening) {
+          try { igdbGuidePanel.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ }
+        }
+      });
+    }
 
     // 数据：导入 / 导出（复用主页面的导入预览与导出下载逻辑）。
     var dataImportBtn = $('#settings-import-json', overlay);
@@ -2734,8 +2784,14 @@
     });
 
     document.addEventListener('click', function (e) {
+      var extLink = e.target && e.target.closest ? e.target.closest('[data-external-url]') : null;
+      if (extLink) {
+        e.preventDefault();
+        openExternalURL(extLink.getAttribute('data-external-url'));
+        return;
+      }
       var detailMenu = $('#detail-menu');
-      if (detailMenu && !detailMenu.hidden && !e.target.closest('#detail-panel .dropdown')) {
+      if (detailMenu && !detailMenu.hidden && e.target && e.target.closest && !e.target.closest('#detail-panel .dropdown')) {
         detailMenu.hidden = true;
       }
     });

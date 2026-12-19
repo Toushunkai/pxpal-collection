@@ -2,6 +2,15 @@
 
 本项目的版本号遵循语义化版本：新功能增加次版本号，兼容性修复增加修订号。每次更新前同步修改 `VERSION`、`main.go` 的 `appVersion`、`app.manifest`（含重新生成 `rsrc_windows_amd64.syso`）、本文件、README 中的版本号，并重新生成 `dist/` 下的 Windows 发布包。
 
+## v1.4.3 - 2026-12-20
+
+### 新增
+- 设置 → 连接 → IGDB 直连搜索新增「IGDB 申请教程」按钮；点击展开申请地址、完整登记步骤、字段填写内容与 Redirect URL（`https://localhost:8080/callback`）。
+- 教程中的 Twitch 开发者控制台 / 新建应用链接通过本机 `/api/open-url` 接口在系统默认浏览器打开，不会让当前 WebView 离开应用；接口只允许 `https://dev.twitch.tv` 域名。
+
+### 发布
+- 版本号升级到 `1.4.3`。
+
 ## v1.4.2 - 2026-12-20
 
 ### 调整
