@@ -2504,13 +2504,23 @@
       try { localStorage.setItem('pxpal_theme', cur); } catch (e) { /* ignore */ }
     });
 
+    function syncCaseToggle() {
+      var caseToggle = $('#case-render-toggle');
+      if (!caseToggle) return;
+      var on = state.caseRender;
+      caseToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var tip = on ? '光盘盒渲染：已开启' : '光盘盒渲染：已关闭';
+      caseToggle.title = tip;
+      caseToggle.setAttribute('aria-label', tip);
+    }
     var caseToggle = $('#case-render-toggle');
     if (caseToggle) {
-      caseToggle.checked = state.caseRender;
-      caseToggle.addEventListener('change', function () {
-        state.caseRender = caseToggle.checked;
+      syncCaseToggle();
+      caseToggle.addEventListener('click', function () {
+        state.caseRender = !state.caseRender;
         document.documentElement.dataset.caseRender = state.caseRender ? 'on' : 'off';
         try { localStorage.setItem('pxpal_case_render', state.caseRender ? 'on' : 'off'); } catch (e) { /* ignore */ }
+        syncCaseToggle();
       });
     }
 
