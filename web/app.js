@@ -2554,8 +2554,8 @@
     syncViewButtons();
     bindEvents();
     try {
-      await reloadMeta();
-      await reloadRecords();
+      // 元数据与收藏列表并行读取，减少一次启动时的串行等待。
+      await Promise.all([reloadMeta(), reloadRecords()]);
     } catch (err) {
       var sub = $('#hero-sub');
       if (sub) sub.textContent = '加载失败：' + ((err && err.message) || '未知错误');

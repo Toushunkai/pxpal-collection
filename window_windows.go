@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -118,8 +119,24 @@ func showAppWindow(pageURL, dataPath string) (ok bool) {
 }
 
 func webviewDataDir(dataPath string) string {
-	if cfg, err := os.UserConfigDir(); err == nil {
-		dir := filepath.Join(cfg, "PxPalCollection", "webview2")
+	// WebView2 的缓存应放在本地应用数据目录（LocalAppData），避免 Roaming 目录同步或
+	// 网络重定向拖慢冷启动。旧版本使用过 Roaming 目录时，优先一次性整体迁移以保留设置和缓存。
+	if cacheDir, err := os.UserCacheDir(); err == nil {
+		dir := filepath.Join(cacheDir, "PxPalCollection", "webview2")
+		if _, statErr := os.Stat(dir); errors.Is(statErr, os.ErrNotExist) {
+			if cfgDir, cfgErr := os.UserConfigDir(); cfgErr == nil {
+				oldDir := filepath.Join(cfgDir, "PxPalCollection", "webview2")
+				if _, oldErr := os.Stat(oldDir); oldErr == nil {
+					if os.MkdirAll(filepath.Dir(dir), 0o755) == nil && os.Rename(oldDir, dir) == nil {
+						return dir
+					}
+					// 跨盘或文件被占用时继续使用旧目录，不丢失设置；下次启动再尝试迁移。
+					if _, oldErr2 := os.Stat(oldDir); oldErr2 == nil {
+						return oldDir
+					}
+				}
+			}
+		}
 		if os.MkdirAll(dir, 0o755) == nil {
 			return dir
 		}

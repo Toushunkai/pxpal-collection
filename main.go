@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.3.0"
+const appVersion = "1.3.1"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -209,8 +209,14 @@ func resolveDataPath(given string) (string, error) {
 	}
 	if exe, err := os.Executable(); err == nil {
 		exeDir := filepath.Dir(exe)
-		if writableDir(exeDir) {
-			return filepath.Join(exeDir, "pxpal-data.json"), nil
+		dataFile := filepath.Join(exeDir, "pxpal-data.json")
+		// 已有数据文件时直接验证它可写，避免每次启动都在 exe 目录创建 / 删除临时文件。
+		if f, openErr := os.OpenFile(dataFile, os.O_RDWR, 0); openErr == nil {
+			_ = f.Close()
+			return dataFile, nil
+		}
+		if _, statErr := os.Stat(dataFile); errors.Is(statErr, os.ErrNotExist) && writableDir(exeDir) {
+			return dataFile, nil
 		}
 	}
 	cfg, err := os.UserConfigDir()

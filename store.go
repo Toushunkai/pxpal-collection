@@ -374,69 +374,90 @@ func normalizeFields(m map[string]any) (Record, error) {
 	return rec, nil
 }
 
-func applyDefaults(rec *Record) {
+func applyDefaults(rec *Record) bool {
+	changed := false
 	if rec.GameEdition == "" {
 		rec.GameEdition = enumDefaults["gameEdition"]
+		changed = true
 	}
 	if rec.OwnershipType == "" {
 		rec.OwnershipType = enumDefaults["ownershipType"]
+		changed = true
 	}
 	if rec.AcquisitionState == "" {
 		rec.AcquisitionState = enumDefaults["acquisitionState"]
+		changed = true
 	}
 	if rec.Completeness == "" {
 		rec.Completeness = enumDefaults["completeness"]
+		changed = true
 	}
 	if rec.Region == "" {
 		rec.Region = enumDefaults["region"]
+		changed = true
 	}
 	if rec.DiscCondition == "" {
 		rec.DiscCondition = enumDefaults["discCondition"]
+		changed = true
 	}
 	if rec.BoxCondition == "" {
 		rec.BoxCondition = enumDefaults["boxCondition"]
+		changed = true
 	}
 	if rec.ManualCondition == "" {
 		rec.ManualCondition = enumDefaults["manualCondition"]
+		changed = true
 	}
 	if rec.AcquisitionMethod == "" {
 		rec.AcquisitionMethod = enumDefaults["acquisitionMethod"]
+		changed = true
 	}
 	if rec.PriceCurrency == "" {
 		rec.PriceCurrency = localCurrency()
+		changed = true
 	}
 	// PxPal 对本币记录也会返回 localizedPrice（等于 purchasePrice），
 	// 但本软件的“本币价格”只用于外币购买；本币时必须清空，避免同步时出现假差异。
-	if strings.EqualFold(rec.PriceCurrency, localCurrency()) {
+	if strings.EqualFold(rec.PriceCurrency, localCurrency()) && rec.LocalizedPrice != "" {
 		rec.LocalizedPrice = ""
+		changed = true
 	}
 	if rec.AdditionalCosts == "" {
 		rec.AdditionalCosts = "0"
+		changed = true
 	}
 	if rec.BonusItems == nil {
 		rec.BonusItems = []string{}
+		changed = true
 	}
 	// 未售出时清空售出信息，未外借时清空外借信息（与前端表单的开关一致）
 	if !rec.IsSold {
-		rec.SoldDate = ""
-		rec.SoldPrice = ""
-		rec.SoldSelectedCurrency = ""
-		rec.SoldLocalizedPrice = ""
-		rec.SoldTo = ""
-		rec.SoldNotes = ""
+		if rec.SoldDate != "" || rec.SoldPrice != "" || rec.SoldSelectedCurrency != "" ||
+			rec.SoldLocalizedPrice != "" || rec.SoldTo != "" || rec.SoldNotes != "" {
+			rec.SoldDate = ""
+			rec.SoldPrice = ""
+			rec.SoldSelectedCurrency = ""
+			rec.SoldLocalizedPrice = ""
+			rec.SoldTo = ""
+			rec.SoldNotes = ""
+			changed = true
+		}
 	} else {
 		soldCur := rec.SoldSelectedCurrency
 		if soldCur == "" {
 			soldCur = localCurrency()
 		}
-		if strings.EqualFold(soldCur, localCurrency()) {
+		if strings.EqualFold(soldCur, localCurrency()) && rec.SoldLocalizedPrice != "" {
 			rec.SoldLocalizedPrice = ""
+			changed = true
 		}
 	}
-	if !rec.IsLentOut {
+	if !rec.IsLentOut && (rec.LentToName != "" || rec.LentDate != "") {
 		rec.LentToName = ""
 		rec.LentDate = ""
+		changed = true
 	}
+	return changed
 }
 
 // parseRecordsJSON 解析导入文件或本软件数据文件。
@@ -481,13 +502,16 @@ func parseRecordsJSON(data []byte, preservePxPalID bool) ([]Record, error) {
 		if preservePxPalID {
 			rec.PxPalID = strings.TrimSpace(pickString(m, "pxpalId"))
 			rec.PxPalBaseURL = strings.TrimRight(strings.TrimSpace(pickString(m, "pxpalBaseUrl")), "/")
+			// 本机数据文件中的内部 id 必须保持稳定，否则每次启动都会重写整个文件，
+			// 也会让正在使用该 id 的本地操作失效。
+			if id := strings.TrimSpace(pickString(m, "id")); id != "" && !seen[id] {
+				seen[id] = true
+				rec.ID = id
+				records = append(records, rec)
+				continue
+			}
 		}
-		id := newRecordID()
-		for seen[id] {
-			id = newRecordID()
-		}
-		seen[id] = true
-		rec.ID = id
+		rec.ID = newUniqueRecordID(seen)
 		records = append(records, rec)
 	}
 	return records, nil
@@ -497,6 +521,16 @@ func newRecordID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func newUniqueRecordID(seen map[string]bool) string {
+	for {
+		id := newRecordID()
+		if !seen[id] {
+			seen[id] = true
+			return id
+		}
+	}
 }
 
 // ---------- 存储 ----------
@@ -538,12 +572,74 @@ func normalizePendingDeletes(list []pendingDelete) []pendingDelete {
 	return out
 }
 
+func validateLoadedRecord(rec *Record) error {
+	if strings.TrimSpace(rec.GameName) == "" {
+		return verr("缺少游戏名称（gameName）")
+	}
+	if strings.TrimSpace(rec.Platform) == "" {
+		return verr("缺少平台（platform）")
+	}
+	if strings.TrimSpace(rec.PurchasePrice) == "" {
+		return verr("缺少购买价格（purchasePrice）")
+	}
+	if !priceRe.MatchString(rec.PurchasePrice) {
+		return verr("购买价格格式无效：%q", rec.PurchasePrice)
+	}
+	return nil
+}
+
+// prepareLoadedRecords 直接处理当前数据文件中的记录：校验必填字段、补齐缺省值并保证
+// 内部 id 唯一。返回值 dirty 表示需要写回文件；当前版本且数据未变化时可以直接跳过写盘。
+func prepareLoadedRecords(records []Record) ([]Record, bool, error) {
+	out := make([]Record, len(records))
+	seen := make(map[string]bool, len(records))
+	dirty := false
+	for i := range records {
+		rec := records[i]
+		if err := validateLoadedRecord(&rec); err != nil {
+			return nil, false, err
+		}
+		if id := strings.TrimSpace(rec.ID); id != rec.ID {
+			rec.ID = id
+			dirty = true
+		}
+		if rec.ID == "" || seen[rec.ID] {
+			rec.ID = newUniqueRecordID(seen)
+			dirty = true
+		} else {
+			seen[rec.ID] = true
+		}
+		if applyDefaults(&rec) {
+			dirty = true
+		}
+		out[i] = rec
+	}
+	return out, dirty, nil
+}
+
 func OpenStore(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("无法创建数据目录：%w", err)
 	}
 	st := &Store{path: path}
 	if b, err := os.ReadFile(path); err == nil {
+		// 当前格式快速路径：直接按类型反序列化，保留内部 id；数据没有变化时不重写文件。
+		// 旧格式、导入数组或损坏文件回退到通用解析并升级写回。
+		var current dataFile
+		if jerr := json.Unmarshal(b, &current); jerr == nil &&
+			current.Format == "pxpal-local-data" && current.Version >= dataFileVersion {
+			if recs, dirty, perr := prepareLoadedRecords(current.Records); perr == nil {
+				st.records = recs
+				st.pending = normalizePendingDeletes(current.PendingDeletes)
+				if !dirty {
+					return st, nil
+				}
+				if err := st.saveLocked(); err != nil {
+					return nil, err
+				}
+				return st, nil
+			}
+		}
 		recs, perr := parseRecordsJSON(b, true)
 		if perr != nil {
 			return nil, fmt.Errorf("数据文件 %s 解析失败：%w", path, perr)
@@ -553,7 +649,7 @@ func OpenStore(path string) (*Store, error) {
 		if jerr := json.Unmarshal(b, &file); jerr == nil {
 			st.pending = normalizePendingDeletes(file.PendingDeletes)
 		}
-		// 统一写回一次（旧数据按 PxPal 默认值补齐缺省字段并更新数据文件版本）
+		// 旧数据按 PxPal 默认值补齐缺省字段并更新数据文件版本。
 		if err := st.saveLocked(); err != nil {
 			return nil, err
 		}
