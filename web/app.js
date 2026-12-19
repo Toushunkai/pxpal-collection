@@ -2237,9 +2237,7 @@
                   '<button type="button" class="btn settings-guide-btn" id="settings-igdb-guide" aria-haspopup="dialog">IGDB 申请教程</button>' +
                 '</div>' +
                 '<div class="settings-tutorial" id="settings-igdb-tutorial" hidden>' +
-                  '<p><b>申请地址</b></p>' +
-                  '<p><a class="settings-link" href="https://dev.twitch.tv/console/apps" target="_blank" rel="noopener noreferrer" data-external-url="https://dev.twitch.tv/console/apps">https://dev.twitch.tv/console/apps</a><br>' +
-                  '<a class="settings-link" href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener noreferrer" data-external-url="https://dev.twitch.tv/console/apps/create">新建应用（Register Your Application）</a></p>' +
+                  '<p><b>申请入口</b><br><a class="settings-link" href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener noreferrer" data-external-url="https://dev.twitch.tv/console/apps/create">新建应用（Register Your Application）</a></p>' +
                   '<p><b>申请步骤</b></p>' +
                   '<ol>' +
                     '<li>使用已开启两步验证的 Twitch 账号登录，点击 <b>Register Your Application</b>。</li>' +
@@ -2254,9 +2252,7 @@
                     '<li>点击 <b>Create</b> 后复制 <b>Client ID</b>；点击 <b>New Secret</b> 生成并复制 <b>Client Secret</b>（通常只显示一次）。</li>' +
                     '<li>回到本设置填写 IGDB Client ID / IGDB Client Secret。点击「测试连接」会先保存当前配置再检查网络与凭据，也可以先点「保存配置」。</li>' +
                   '</ol>' +
-                  '<p class="form-hint" style="margin:10px 0 0">Client Secret 只保存在本机 pxpal-config.json，不会回显；重新生成 Secret 后旧值立即失效。无需填 Twitch 密码；代理仅在直连失败时需要。</p>' +
-                  '<p><b>手机验证</b></p>' +
-                  '<p>如 Twitch 要求完成手机验证，可考虑使用第三方号码服务 5SIM 尝试接收短信验证码：<a class="settings-link" href="https://5sim.net/" target="_blank" rel="noopener noreferrer" data-external-url="https://5sim.net/">https://5sim.net/</a>。该服务非本程序提供，号码可用性、费用及使用合规性请以平台说明和 Twitch 条款为准。</p>' +
+                  '<p style="margin-top:10px"><b>手机验证</b><br>如 Twitch 要求完成手机验证，可考虑使用第三方号码服务 5SIM 尝试接收短信验证码：<a class="settings-link" href="https://5sim.net/" target="_blank" rel="noopener noreferrer" data-external-url="https://5sim.net/">https://5sim.net/</a>。该服务非本程序提供，号码可用性、费用及使用合规性请以平台说明和 Twitch 条款为准。</p>' +
                 '</div>' +
                 '<div class="settings-form">' +
                   '<div class="row2">' +

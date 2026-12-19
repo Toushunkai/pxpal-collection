@@ -2,6 +2,15 @@
 
 本项目的版本号遵循语义化版本：新功能增加次版本号，兼容性修复增加修订号。每次更新前同步修改 `VERSION`、`main.go` 的 `appVersion`、`app.manifest`（含重新生成 `rsrc_windows_amd64.syso`）、本文件、README 中的版本号，并重新生成 `dist/` 下的 Windows 发布包。
 
+## v1.4.6 - 2026-12-20
+
+### 调整
+- IGDB 申请教程移除独立的 Twitch 开发者控制台链接，仅保留「新建应用（Register Your Application）」入口，并让标题与链接紧贴显示。
+- 手机验证说明改为与标题同一段显示，不再多留空行；移除 Client Secret 保存与代理说明段落。
+
+### 发布
+- 版本号升级到 `1.4.6`。
+
 ## v1.4.5 - 2026-12-20
 
 ### 调整

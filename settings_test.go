@@ -128,6 +128,15 @@ func TestSettingsEntryWiring(t *testing.T) {
 	if strings.Contains(string(appJS), `id="gs-igdb-id"`) {
 		t.Fatal("web/app.js still renders IGDB credential fields in the add-search dialog")
 	}
+	if strings.Contains(string(appJS), `href="https://dev.twitch.tv/console/apps"`) {
+		t.Fatal("web/app.js still renders the old Twitch console apps link")
+	}
+	if strings.Contains(string(appJS), `Client Secret 只保存在本机 pxpal-config.json`) {
+		t.Fatal("web/app.js still renders the removed Client Secret note in the IGDB tutorial")
+	}
+	if !strings.Contains(string(appJS), `<b>手机验证</b><br>`) {
+		t.Fatal("web/app.js should keep the phone verification copy directly under its heading")
+	}
 	for _, gone := range []string{`id="ai-config-box"`, `id="ai-save-btn"`, `id="ai-provider"`} {
 		if strings.Contains(string(appJS), gone) {
 			t.Fatalf("web/app.js still renders AI configuration field %s in the AI dialog", gone)
