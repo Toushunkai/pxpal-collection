@@ -45,6 +45,7 @@ func TestAllowedExternalURL(t *testing.T) {
 		"https://dev.twitch.tv/console/apps",
 		"https://dev.twitch.tv/console/apps/create",
 		"https://dev.twitch.tv/docs/authentication/register-app",
+		"https://5sim.net/",
 	} {
 		if _, ok := allowedExternalURL(raw); !ok {
 			t.Fatalf("allowedExternalURL(%q) = false, want true", raw)
@@ -112,6 +113,8 @@ func TestSettingsEntryWiring(t *testing.T) {
 		`settings-igdb-guide`,
 		`settings-igdb-tutorial`,
 		`https://localhost:8080/callback`,
+		`https://5sim.net/`,
+		`5SIM`,
 		`data-external-url`,
 		`/api/open-url`,
 	} {

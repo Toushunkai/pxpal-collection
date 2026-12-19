@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.4.3"
+const appVersion = "1.4.4"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -154,7 +154,11 @@ func shouldOpen(noOpen, force bool) bool {
 // allowedExternalURL 只允许打开白名单内的外部链接，避免把任意 URL 交给系统默认浏览器。
 func allowedExternalURL(raw string) (string, bool) {
 	u, err := url.ParseRequestURI(strings.TrimSpace(raw))
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || !strings.EqualFold(u.Hostname(), "dev.twitch.tv") {
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "dev.twitch.tv" && host != "5sim.net" {
 		return "", false
 	}
 	return u.String(), true

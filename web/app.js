@@ -2213,20 +2213,20 @@
                   '<p><b>申请步骤</b></p>' +
                   '<ol>' +
                     '<li>使用已开启两步验证的 Twitch 账号登录，点击 <b>Register Your Application</b>。</li>' +
-                    '<li>按以下内容填写：' +
+                    '<li>填写登记信息：' +
                       '<ul>' +
                         '<li><b>Name</b>：PxPalCollection（也可填其他不重复名称）</li>' +
-                        '<li><b>OAuth Redirect URLs</b>：<code>https://localhost:8080/callback</code>（本程序不使用 OAuth 回调，仅 Twitch 表单必填）</li>' +
+                        '<li><b>OAuth Redirect URLs</b>：<code>https://localhost:8080/callback</code>（仅 Twitch 表单必填，本程序不使用 OAuth 回调）</li>' +
                         '<li><b>Category</b>：Application Integration（如没有该选项，请选择 Other 或最接近的类别）</li>' +
                         '<li><b>Client Type</b>：Confidential（必须选这项，否则无法生成 Client Secret）</li>' +
                       '</ul>' +
                     '</li>' +
-                    '<li>点击 <b>Create</b> 创建应用，进入应用后复制 <b>Client ID</b>。</li>' +
-                    '<li>点击 <b>New Secret</b> 生成并复制 <b>Client Secret</b>（通常只显示一次）。</li>' +
-                    '<li>回到本设置填写：<b>IGDB Client ID</b> 填 Client ID，<b>IGDB Client Secret</b> 填 Client Secret。</li>' +
-                    '<li>填写后点击「测试连接」；测试会先保存当前配置，再检查网络与凭据。也可以先点「保存配置」。</li>' +
+                    '<li>点击 <b>Create</b> 后复制 <b>Client ID</b>；点击 <b>New Secret</b> 生成并复制 <b>Client Secret</b>（通常只显示一次）。</li>' +
+                    '<li>回到本设置填写 IGDB Client ID / IGDB Client Secret。点击「测试连接」会先保存当前配置再检查网络与凭据，也可以先点「保存配置」。</li>' +
                   '</ol>' +
                   '<p class="form-hint" style="margin:10px 0 0">Client Secret 只保存在本机 pxpal-config.json，不会回显；重新生成 Secret 后旧值立即失效。无需填 Twitch 密码；代理仅在直连失败时需要。</p>' +
+                  '<p><b>手机验证</b></p>' +
+                  '<p>如 Twitch 要求完成手机验证，可考虑使用第三方号码服务 5SIM 尝试接收短信验证码：<a class="settings-link" href="https://5sim.net/" target="_blank" rel="noopener noreferrer" data-external-url="https://5sim.net/">https://5sim.net/</a>。该服务非本程序提供，号码可用性、费用及使用合规性请以平台说明和 Twitch 条款为准。</p>' +
                 '</div>' +
                 '<div class="settings-form">' +
                   '<div class="row2">' +
