@@ -11,6 +11,7 @@
     var t = localStorage.getItem('pxpal_theme');
     if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('pxpal_case_render') === 'off') document.documentElement.dataset.caseRender = 'off';
   } catch (e) { document.documentElement.dataset.theme = 'light'; }
 </script>
 <link rel="stylesheet" href="/style.css" />
@@ -59,6 +60,11 @@
       </section>
     </div>
     <div class="side-foot">
+      <label class="side-switch" title="关闭后只显示封面图">
+        <span>光盘盒渲染</span>
+        <input type="checkbox" id="case-render-toggle" checked>
+        <span class="switch-track" aria-hidden="true"></span>
+      </label>
       <div class="side-actions">
         <button class="side-icon-btn" id="btn-import" type="button" title="导入 JSON" aria-label="导入 JSON">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V9"/><path d="m7.5 13 4.5-4.5L16.5 13"/><path d="M5 4h14"/></svg>

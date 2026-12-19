@@ -62,7 +62,7 @@
     XBOX_SERIES: 'plat-xbox', XBOX_ONE: 'plat-xbox', XBOX_360: 'plat-xbox', XBOX: 'plat-xbox'
   };
 
-  var state = { records: [], platform: 'all', status: 'all', search: '', sort: 'default', view: 'grid' };
+  var state = { records: [], platform: 'all', status: 'all', search: '', sort: 'default', view: 'grid', caseRender: true };
   var modalEl = null;
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -2504,6 +2504,16 @@
       try { localStorage.setItem('pxpal_theme', cur); } catch (e) { /* ignore */ }
     });
 
+    var caseToggle = $('#case-render-toggle');
+    if (caseToggle) {
+      caseToggle.checked = state.caseRender;
+      caseToggle.addEventListener('change', function () {
+        state.caseRender = caseToggle.checked;
+        document.documentElement.dataset.caseRender = state.caseRender ? 'on' : 'off';
+        try { localStorage.setItem('pxpal_case_render', state.caseRender ? 'on' : 'off'); } catch (e) { /* ignore */ }
+      });
+    }
+
     window.addEventListener('resize', function () {
       var shell = $('#app-shell');
       if (!shell || !window.matchMedia) return;
@@ -2535,10 +2545,12 @@
     try {
       var v = localStorage.getItem('pxpal_view');
       if (v === 'grid' || v === 'list') state.view = v;
+      state.caseRender = localStorage.getItem('pxpal_case_render') !== 'off';
       // 旧版本可能保存过 PIN，启动时统一清除；PIN 不再落盘
       localStorage.removeItem('pxpal_sync_pin');
       localStorage.removeItem('pxpal_sync_remember');
     } catch (e) { /* ignore */ }
+    document.documentElement.dataset.caseRender = state.caseRender ? 'on' : 'off';
     syncViewButtons();
     bindEvents();
     try {
