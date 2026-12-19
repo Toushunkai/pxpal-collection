@@ -51,14 +51,36 @@ func TestSettingsEntryWiring(t *testing.T) {
 	if strings.Contains(string(index), `id="btn-theme"`) {
 		t.Fatal("web/index.html still has the old sidebar theme button")
 	}
+	for _, gone := range []string{`id="btn-import"`, `id="btn-export"`, `id="export-menu"`} {
+		if strings.Contains(string(index), gone) {
+			t.Fatalf("web/index.html still has old sidebar data action %s", gone)
+		}
+	}
 
 	appJS, err := os.ReadFile("web/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"function openSettingsDialog", `data-settings-panel="appearance"`, `data-settings-panel="connections"`, `data-settings-panel="ai"`, `data-settings-panel="about"`} {
+	for _, want := range []string{
+		"function openSettingsDialog",
+		`data-settings-panel="appearance"`,
+		`data-settings-panel="data"`,
+		`data-settings-panel="connections"`,
+		`data-settings-panel="ai"`,
+		`data-settings-panel="about"`,
+		`settings-import-json`,
+		`settings-export-json`,
+	} {
 		if !strings.Contains(string(appJS), want) {
 			t.Fatalf("web/app.js missing settings wiring %q", want)
+		}
+	}
+	if strings.Contains(string(appJS), `id="gs-igdb-id"`) {
+		t.Fatal("web/app.js still renders IGDB credential fields in the add-search dialog")
+	}
+	for _, gone := range []string{`id="ai-config-box"`, `id="ai-save-btn"`, `id="ai-provider"`} {
+		if strings.Contains(string(appJS), gone) {
+			t.Fatalf("web/app.js still renders AI configuration field %s in the AI dialog", gone)
 		}
 	}
 }

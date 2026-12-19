@@ -152,6 +152,30 @@
     try { await api('/api/pxpal/config', { method: 'POST', body: JSON.stringify({ baseUrl: url }) }); } catch (e) { /* ignore */ }
   }
 
+  // 旧版本把 IGDB 凭据存在 localStorage；现在设置统一写入配置文件，启动时迁移一次。
+  var legacyIGDBMigration = null;
+  function migrateLegacyIGDBConfig() {
+    if (legacyIGDBMigration) return legacyIGDBMigration;
+    legacyIGDBMigration = (async function () {
+      try {
+        var oldId = localStorage.getItem('pxpal_igdb_id') || '';
+        var oldSecret = localStorage.getItem('pxpal_igdb_secret') || '';
+        var oldProxy = localStorage.getItem('pxpal_igdb_proxy') || '';
+        if (oldId || oldSecret || oldProxy) {
+          var cfg = await api('/api/igdb/config');
+          if (!cfg || (!cfg.clientId && !cfg.clientSecret && !cfg.proxy)) {
+            await api('/api/igdb/config', { method: 'POST', body: JSON.stringify({ clientId: oldId, clientSecret: oldSecret, proxy: oldProxy }) });
+          }
+        }
+        localStorage.removeItem('pxpal_igdb_id');
+        localStorage.removeItem('pxpal_igdb_secret');
+        localStorage.removeItem('pxpal_igdb_proxy');
+        localStorage.removeItem('pxpal_igdb_remember');
+      } catch (e) { /* ignore */ }
+    })();
+    return legacyIGDBMigration;
+  }
+
   // 本次运行期间临时记住 PxPal PIN（不写入磁盘/localStorage，重启后为空）；
   // 输入成功后在后续同步/搜索中复用，遇到 PIN/登录错误时清除。
   var sessionPins = {};
@@ -908,24 +932,9 @@
       }
     } catch (eCfg) { /* ignore */ }
 
-    // 迁移旧版本存在 localStorage 的 IGDB 设置（仅当配置文件里还没有 IGDB 设置时）
-    try {
-      var oldId = localStorage.getItem('pxpal_igdb_id') || '';
-      var oldSecret = localStorage.getItem('pxpal_igdb_secret') || '';
-      var oldProxy = localStorage.getItem('pxpal_igdb_proxy') || '';
-      if (!igdbId && !igdbSecret && !igdbProxy && (oldId || oldSecret || oldProxy)) {
-        igdbId = oldId; igdbSecret = oldSecret; igdbProxy = oldProxy;
-        await api('/api/igdb/config', { method: 'POST', body: JSON.stringify({ clientId: igdbId, clientSecret: igdbSecret, proxy: igdbProxy }) });
-      }
-      localStorage.removeItem('pxpal_igdb_id');
-      localStorage.removeItem('pxpal_igdb_secret');
-      localStorage.removeItem('pxpal_igdb_proxy');
-      localStorage.removeItem('pxpal_igdb_remember');
-    } catch (eMigrate) { /* ignore */ }
+    await migrateLegacyIGDBConfig();
     savedPin = getSessionPin(savedUrl);
-    var proxyParts = splitProxy(igdbProxy);
-    var proxyType = proxyParts.type;
-    var proxyAddr = proxyParts.addr;
+    var igdbReady = !!(igdbId && igdbSecret);
     // IGDB 凭据为空且有本次运行记住的 PIN 时，直接默认切到「通过 PxPal」并自动连接
     var initialMode = (savedPin && !(igdbId && igdbSecret)) ? 'pxpal' : 'igdb';
     var overlay = openModal(
@@ -940,18 +949,8 @@
       '<button type="button" class="gs-mode-btn' + (initialMode === 'pxpal' ? ' active' : '') + '" data-gs-mode="pxpal">通过 PxPal</button>' +
       '</div>' +
       '<div id="gs-igdb" class="gs-connect" hidden>' +
-      '<p class="form-hint">不经过 PxPal，直接搜索 IGDB 游戏库。需要 Twitch 应用凭据：在 <b>dev.twitch.tv</b> 创建应用后可获得 Client ID 和 Client Secret。</p>' +
-      '<div class="row2">' +
-      '<div class="field"><label for="gs-igdb-id">IGDB Client ID</label><input class="input" id="gs-igdb-id" autocomplete="off" placeholder="Twitch Client ID" value="' + esc(igdbId) + '"></div>' +
-      '<div class="field"><label for="gs-igdb-secret">IGDB Client Secret</label><input class="input" id="gs-igdb-secret" type="password" autocomplete="new-password" placeholder="Twitch Client Secret" value="' + esc(igdbSecret) + '"></div>' +
-      '</div>' +
-      '<div class="row2">' +
-      '<div class="field"><label for="gs-igdb-proxy-type">代理协议</label><select class="input" id="gs-igdb-proxy-type"><option value="socks5"' + (proxyType === 'socks5' ? ' selected' : '') + '>SOCKS5</option><option value="http"' + (proxyType === 'http' ? ' selected' : '') + '>HTTP</option></select></div>' +
-      '<div class="field"><label for="gs-igdb-proxy">代理地址和端口</label><input class="input" id="gs-igdb-proxy" autocomplete="off" placeholder="' + (proxyType === 'http' ? '127.0.0.1:7890' : '127.0.0.1:1080') + '" value="' + esc(proxyAddr) + '"></div>' +
-      '</div>' +
-      '<p class="form-hint" style="margin:-4px 0 2px">大陆网络访问 Twitch / IGDB 失败时填写本地代理：如 v2ray 选 SOCKS5 + 127.0.0.1:1080；留空则使用环境变量 HTTPS_PROXY。</p>' +
-      '<p class="form-hint" style="margin:0">IGDB 凭据与代理会保存到本机数据目录的 <code>pxpal-config.json</code>。</p>' +
-      '<div class="gs-connect-actions"><button class="btn" id="gs-igdb-test" type="button">测试代理</button><button class="btn primary" id="gs-igdb-btn" type="button">直连 IGDB 并搜索</button></div>' +
+      '<p class="form-hint">不经过 PxPal，直接搜索 IGDB 游戏库。' + (igdbReady ? '已配置 Twitch 凭据；凭据和代理可在设置中修改。' : '尚未配置 Twitch 凭据，请先在「设置 → 连接」中填写 Client ID / Client Secret。') + '</p>' +
+      '<div class="gs-connect-actions"><button class="btn' + (igdbReady ? '' : ' primary') + '" id="gs-igdb-settings" type="button">' + (igdbReady ? 'IGDB 设置' : '配置 IGDB') + '</button><button class="btn' + (igdbReady ? ' primary' : '') + '" id="gs-igdb-btn" type="button">直连 IGDB 并搜索</button></div>' +
       '</div>' +
       '<div id="gs-connect" class="gs-connect" hidden>' +
       '<p class="form-hint">通过 PxPal 搜索游戏库（需要 PxPal 地址和登录 PIN）：</p>' +
@@ -974,12 +973,8 @@
     var goBtn = $('#gs-go', overlay);
     var igdbEl = $('#gs-igdb', overlay);
     var connectEl = $('#gs-connect', overlay);
-    var igdbIdInput = $('#gs-igdb-id', overlay);
-    var igdbSecretInput = $('#gs-igdb-secret', overlay);
-    var igdbProxyTypeEl = $('#gs-igdb-proxy-type', overlay);
-    var igdbProxyInput = $('#gs-igdb-proxy', overlay);
     var igdbBtn = $('#gs-igdb-btn', overlay);
-    var igdbTestBtn = $('#gs-igdb-test', overlay);
+    var igdbSettingsBtn = $('#gs-igdb-settings', overlay);
     var urlInput = $('#gs-url', overlay);
     var pinInput = $('#gs-pin', overlay);
     var connectBtn = $('#gs-connect-btn', overlay);
@@ -1003,7 +998,7 @@
       connectEl.hidden = !(show && mode === 'pxpal');
     }
     function igdbCredsFilled() {
-      return !!(igdbIdInput.value.trim() && igdbSecretInput.value.trim());
+      return !!(igdbId && igdbSecret);
     }
     function renderGames(list, q) {
       games = list;
@@ -1038,7 +1033,7 @@
       } else {
         showPanel(true);
         if (mode === 'igdb') {
-          setStatus('直连 IGDB：请填写 Twitch Client ID / Client Secret；也可以切换到「通过 PxPal」或手动填写。');
+          setStatus(igdbReady ? '直连 IGDB：输入游戏名称开始搜索；凭据或代理可在设置中修改。' : '直连 IGDB：尚未配置 Twitch 凭据；请打开设置 → 连接填写 Client ID / Client Secret。', igdbReady ? '' : 'warn');
         } else {
           setStatus('通过 PxPal 搜索：请填写 PxPal 地址和 PIN 后点击「连接 PxPal 并搜索」；也可以手动填写。');
           if (savedPin && !igdbCredsFilled() && !pxpalAutoTried) {
@@ -1066,18 +1061,15 @@
       }
       if (!force && q === lastQ) return;
       if (mode === 'igdb') {
-        var id = igdbIdInput.value.trim();
-        var secret = igdbSecretInput.value.trim();
-        var proxy = composeProxy(igdbProxyTypeEl.value, igdbProxyInput.value.trim());
-        if (!force && (!id || !secret)) return;
-        try {
-          await api('/api/igdb/config', { method: 'POST', body: JSON.stringify({ clientId: id, clientSecret: secret, proxy: proxy }) });
-        } catch (eCfg) { /* 配置保存失败不阻断搜索 */ }
+        if (!igdbId || !igdbSecret) {
+          if (force) setStatus('尚未配置 IGDB，请打开设置 → 连接填写 Client ID / Client Secret。', 'warn');
+          return;
+        }
         var mySeq = ++seq;
         setStatus('正在连接 Twitch / IGDB…');
         resultsEl.innerHTML = '';
         try {
-          var res = await api('/api/igdb/search', { method: 'POST', body: JSON.stringify({ q: q, clientId: id, clientSecret: secret, proxy: proxy }) });
+          var res = await api('/api/igdb/search', { method: 'POST', body: JSON.stringify({ q: q, clientId: igdbId, clientSecret: igdbSecret, proxy: igdbProxy }) });
           if (mySeq !== seq) return;
           lastQ = q;
           showPanel(false);
@@ -1149,33 +1141,13 @@
     $$('.gs-mode-btn', overlay).forEach(function (btn) {
       btn.addEventListener('click', function () { setMode(btn.dataset.gsMode); });
     });
-    igdbProxyTypeEl.addEventListener('change', function () {
-      igdbProxyInput.placeholder = igdbProxyTypeEl.value === 'http' ? '127.0.0.1:7890' : '127.0.0.1:1080';
-    });
     igdbBtn.addEventListener('click', function () {
       clearTimeout(timer);
       doSearch(true);
     });
-    igdbTestBtn.addEventListener('click', async function () {
-      clearTimeout(timer);
-      var proxy = composeProxy(igdbProxyTypeEl.value, igdbProxyInput.value.trim());
-      var id = igdbIdInput.value.trim();
-      var secret = igdbSecretInput.value.trim();
-      try {
-        await api('/api/igdb/config', { method: 'POST', body: JSON.stringify({ clientId: id, clientSecret: secret, proxy: proxy }) });
-      } catch (eCfg) { /* 配置保存失败不阻断测试 */ }
-      igdbTestBtn.disabled = true;
-      setStatus('正在测试代理 / 连接 Twitch 和 IGDB…');
-      try {
-        var res = await api('/api/igdb/test', { method: 'POST', body: JSON.stringify({ proxy: proxy, clientId: id, clientSecret: secret }) });
-        var msg = '连接测试通过：id.twitch.tv（HTTP ' + res.twitchStatus + '）、api.igdb.com（HTTP ' + res.igdbStatus + '）';
-        msg += res.authTested ? '；Twitch 授权成功。' : '；未填写完整凭据，仅测试了代理 / 网络连通性。';
-        setStatus(msg, 'ok');
-      } catch (err) {
-        setStatus((err && err.message) || '代理测试失败', 'error');
-      }
-      igdbTestBtn.disabled = false;
-    });
+    if (igdbSettingsBtn) {
+      igdbSettingsBtn.addEventListener('click', function () { openSettingsDialog('connections'); });
+    }
     async function connectPxPal() {
       if (connectBtn.disabled) return;
       clearTimeout(timer);
@@ -1230,10 +1202,10 @@
       setMode('pxpal');
     } else if (igdbId && igdbSecret) {
       showPanel(false);
-      setStatus('已记住 IGDB 凭据，输入游戏名称开始搜索；也可以手动填写。');
+      setStatus('已配置 IGDB 凭据，输入游戏名称开始搜索；也可以手动填写。');
     } else {
       showPanel(true);
-      setStatus('直连 IGDB：请填写 Twitch Client ID / Client Secret；也可以切换到「通过 PxPal」或手动填写。');
+      setStatus('直连 IGDB：尚未配置 Twitch 凭据；请打开设置 → 连接填写 Client ID / Client Secret。', 'warn');
     }
   }
 
@@ -2039,214 +2011,55 @@
   }
 
   async function openAIDialog() {
-    var cfg = { provider: '', baseUrl: '', model: '', hasApiKey: false, configured: false };
+    var cfg = { provider: '', baseUrl: '', model: '', hasApiKey: false, configured: false, webSearch: true, searchProvider: 'bing', hasSearchApiKey: false };
     try {
       var loaded = await api('/api/ai/config');
       if (loaded) cfg = Object.assign(cfg, loaded);
-    } catch (eCfg) { /* 配置读取失败时仍允许填写 */ }
-    var provider = inferAIProvider(cfg);
-    var preset = AI_PRESETS[provider] || AI_PRESETS.custom;
-    var baseUrl = cfg.baseUrl || (provider === 'custom' ? '' : preset.baseUrl || '');
-    var model = cfg.model || (provider === 'custom' ? '' : preset.model || '');
+    } catch (eCfg) { /* 读取失败时仍可打开界面；生成时会提示配置问题 */ }
     var visible = visibleRecords();
     var total = state.records.length;
     var preferredScope = (visible.length > 0 && visible.length < total) ? 'visible' : 'all';
-    var providerOptions = Object.keys(AI_PRESETS).map(function (k) {
-      return '<option value="' + k + '"' + (k === provider ? ' selected' : '') + '>' + esc(AI_PRESETS[k].label) + '</option>';
-    }).join('');
-    var webSearch = cfg.webSearch !== false;
-    var searchProvider = cfg.searchProvider || 'bing';
-    if (!AI_SEARCH_PROVIDERS[searchProvider]) searchProvider = 'bing';
-    var searchBaseUrl = cfg.searchBaseUrl || '';
-    var hasSearchKey = !!cfg.hasSearchApiKey;
-    var searchProviderOptions = Object.keys(AI_SEARCH_PROVIDERS).map(function (k) {
-      return '<option value="' + k + '"' + (k === searchProvider ? ' selected' : '') + '>' + esc(AI_SEARCH_PROVIDERS[k]) + '</option>';
-    }).join('');
-    var configuredText = cfg.configured ? '已配置' : '尚未配置';
+    var webSearchOn = cfg.webSearch !== false;
+    var summaryBits = [];
+    if (cfg.model) summaryBits.push(cfg.model);
+    if (cfg.provider && AI_PRESETS[cfg.provider]) summaryBits.push(AI_PRESETS[cfg.provider].label);
+    summaryBits.push('联网搜索' + (webSearchOn ? '已开启' : '已关闭'));
+    var summaryText = (cfg.configured ? '已配置' : '尚未配置') + ' · ' + summaryBits.join(' · ');
     var overlay = openModal(
       '<div class="modal-head"><h3>AI 修改收藏</h3><button type="button" class="icon-btn sm" data-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
       '<p class="form-hint">用自然语言描述要修改哪些游戏和字段；AI 只生成修改建议，确认预览后才会写入。不会直接同步到 PxPal。</p>' +
-      '<details class="ai-config" id="ai-config-box">' +
-      '<summary>模型配置 <span class="ai-config-status" id="ai-config-status">' + esc(configuredText) + '</span></summary>' +
-      '<div class="row2">' +
-      '<div class="field"><label for="ai-provider">服务商</label><select class="input" id="ai-provider">' + providerOptions + '</select></div>' +
-      '<div class="field"><label for="ai-model">模型</label><input class="input" id="ai-model" autocomplete="off" placeholder="deepseek-chat" value="' + esc(model) + '"></div>' +
+      '<div class="ai-config ai-config-summary">' +
+      '<div class="ai-config-summary-copy"><b>AI 设置</b><span>' + esc(summaryText) + '</span></div>' +
+      '<button type="button" class="btn' + (cfg.configured ? '' : ' primary') + '" id="ai-open-settings">打开设置</button>' +
       '</div>' +
-      '<div class="field"><label for="ai-base">API 地址</label><input class="input" id="ai-base" autocomplete="off" placeholder="https://api.deepseek.com/v1" value="' + esc(baseUrl) + '"></div>' +
-      '<div class="field"><label for="ai-key">API Key</label><input class="input" id="ai-key" type="password" autocomplete="new-password" placeholder="' + (cfg.hasApiKey ? '已保存；留空保持不变' : 'API Key（本地 Ollama 可留空）') + '"></div>' +
-      '<p class="form-hint" style="margin:0">API Key 只保存在本机 <code>pxpal-config.json</code>，不会回显到页面；只修改模型时可留空保持原 Key；切换服务商或 API 地址后需要重新填写 Key。</p>' +
-      (cfg.hasApiKey ? '<label class="check" style="margin-top:8px"><input type="checkbox" id="ai-clear-key"> 清除已保存的 API Key（例如改用本地 Ollama）</label>' : '') +
-      '</details>' +
-      '<details class="ai-config" id="ai-search-box">' +
-      '<summary>联网搜索 <span class="ai-config-status" id="ai-search-status">' + (webSearch ? '已开启' : '已关闭') + '</span></summary>' +
-      '<label class="check"><input type="checkbox" id="ai-websearch"' + (webSearch ? ' checked' : '') + '> 启用联网搜索（需要时查询外部资料）</label>' +
-      '<div id="ai-search-fields"' + (webSearch ? '' : ' hidden') + '>' +
-      '<div class="row2">' +
-      '<div class="field"><label for="ai-search-provider">搜索服务</label><select class="input" id="ai-search-provider">' + searchProviderOptions + '</select></div>' +
-      '<div class="field" id="ai-search-key-field"><label for="ai-search-key">搜索 API Key</label><input class="input" id="ai-search-key" type="password" autocomplete="new-password" placeholder="' + (hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key') + '"></div>' +
-      '</div>' +
-      '<div class="field" id="ai-search-base-field"><label for="ai-search-base">SearXNG 地址</label><input class="input" id="ai-search-base" autocomplete="off" placeholder="http://127.0.0.1:8888" value="' + esc(searchBaseUrl) + '"></div>' +
-      '<p class="form-hint" style="margin:0">Bing RSS 不需要 Key（搜索质量受网络影响）；Tavily / Brave 需要 API Key；SearXNG 需要可访问且开启 JSON 输出的地址。模型判断需要外部资料时才搜索，搜索词会发送到所选搜索服务；搜索结果会作为参考资料，不会自动应用。</p>' +
-      '</div>' +
-      '</details>' +
       '<div class="field"><label for="ai-scope">修改范围</label><select class="input" id="ai-scope">' +
       '<option value="visible"' + (preferredScope === 'visible' ? ' selected' : '') + (visible.length ? '' : ' disabled') + '>当前显示（' + visible.length + ' 条）</option>' +
       '<option value="all"' + (preferredScope === 'all' ? ' selected' : '') + '>全部收藏（' + total + ' 条）</option>' +
       '</select></div>' +
       '<div class="field"><label for="ai-prompt">修改需求</label><textarea class="input textarea ai-prompt" id="ai-prompt" rows="4" placeholder="例如：把所有 PS5 游戏的外盒成色改为「完美」；把《某某游戏》的购入价格改成 199。"></textarea></div>' +
       '<p class="form-hint">一次最多处理 200 条记录；范围较大时可先用搜索、平台或状态筛选。AI 只能修改已有记录，不能新增或删除；所选记录（含备注）会发送到你配置的模型接口，请使用可信服务商。</p>' +
-      '<p class="form-hint" id="ai-autosave-status" style="margin:6px 0 0; min-height:18px"></p>' +
       '<p class="form-error" id="ai-error" role="alert"></p>' +
       '<div class="modal-actions">' +
-      '<button type="button" class="btn" id="ai-save-btn">保存设置</button>' +
       '<button type="button" class="btn" data-close>取消</button>' +
       '<button type="button" class="btn primary" id="ai-generate-btn">生成修改预览</button>' +
       '</div>',
       { size: 'medium' }
     );
-    var providerEl = $('#ai-provider', overlay);
-    var baseEl = $('#ai-base', overlay);
-    var modelEl = $('#ai-model', overlay);
-    var keyEl = $('#ai-key', overlay);
-    var clearKeyEl = $('#ai-clear-key', overlay);
     var scopeEl = $('#ai-scope', overlay);
     var promptEl = $('#ai-prompt', overlay);
     var errEl = $('#ai-error', overlay);
     var btn = $('#ai-generate-btn', overlay);
-    var saveBtn = $('#ai-save-btn', overlay);
-    var configBox = $('#ai-config-box', overlay);
-    var webSearchEl = $('#ai-websearch', overlay);
-    var searchFieldsEl = $('#ai-search-fields', overlay);
-    var searchStatusEl = $('#ai-search-status', overlay);
-    var searchProviderEl = $('#ai-search-provider', overlay);
-    var searchKeyEl = $('#ai-search-key', overlay);
-    var searchKeyField = $('#ai-search-key-field', overlay);
-    var searchBaseEl = $('#ai-search-base', overlay);
-    var searchBaseField = $('#ai-search-base-field', overlay);
-    var initialSearchProvider = searchProvider;
-
-    function updateSearchUI() {
-      var enabled = webSearchEl.checked;
-      searchFieldsEl.hidden = !enabled;
-      searchStatusEl.textContent = enabled ? '已开启' : '已关闭';
-      var sp = searchProviderEl.value;
-      searchKeyField.hidden = !(sp === 'tavily' || sp === 'brave');
-      searchBaseField.hidden = sp !== 'searxng';
+    var openSettingsBtn = $('#ai-open-settings', overlay);
+    if (openSettingsBtn) {
+      openSettingsBtn.addEventListener('click', function () { openSettingsDialog('ai'); });
     }
-    updateSearchUI();
-    webSearchEl.addEventListener('change', function () { updateSearchUI(); autoSaveAISettings(); });
-    searchProviderEl.addEventListener('change', function () {
-      if (searchProviderEl.value !== initialSearchProvider) {
-        searchKeyEl.value = '';
-        searchKeyEl.placeholder = '切换搜索服务后请重新填写 API Key';
-      } else {
-        searchKeyEl.placeholder = hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key';
-      }
-      updateSearchUI();
-      autoSaveAISettings();
-    });
-
-    function collectAIConfig() {
-      return {
-        provider: providerEl.value,
-        baseUrl: baseEl.value.trim(),
-        model: modelEl.value.trim(),
-        apiKey: keyEl.value.trim(),
-        clearApiKey: !!(clearKeyEl && clearKeyEl.checked),
-        webSearch: webSearchEl.checked,
-        searchProvider: searchProviderEl.value,
-        searchApiKey: searchKeyEl.value.trim(),
-        searchBaseUrl: searchBaseEl.value.trim()
-      };
-    }
-
-    // 保存到本机 pxpal-config.json；生成预览前也会自动调用一次。
-    async function saveAISettings() {
-      var payload = collectAIConfig();
-      var resp = await api('/api/ai/config', { method: 'POST', body: JSON.stringify(payload) });
-      cfg.hasApiKey = !!(resp && resp.hasApiKey);
-      cfg.hasSearchApiKey = !!(resp && resp.hasSearchApiKey);
-      hasSearchKey = cfg.hasSearchApiKey;
-      if (clearKeyEl && clearKeyEl.checked) {
-        clearKeyEl.checked = false;
-        keyEl.value = '';
-      }
-      keyEl.placeholder = cfg.hasApiKey ? '已保存；留空保持不变' : 'API Key（本地 Ollama 可留空）';
-      searchKeyEl.placeholder = hasSearchKey ? '已保存；留空保持不变' : 'Tavily / Brave API Key';
-      initialSearchProvider = searchProviderEl.value;
-      var statusEl = $('#ai-config-status', overlay);
-      if (statusEl && resp) statusEl.textContent = resp.configured ? '已配置' : '尚未配置';
-      return resp;
-    }
-
-    var autoSaveTimer = null;
-    var autoSaveStatusEl = $('#ai-autosave-status', overlay);
-    async function autoSaveAISettings() {
-      if (btn.disabled || saveBtn.disabled) return;
-      try {
-        await saveAISettings();
-        if (autoSaveStatusEl) autoSaveStatusEl.textContent = '设置已自动保存到 pxpal-config.json';
-        errEl.textContent = '';
-      } catch (err) {
-        if (autoSaveStatusEl) autoSaveStatusEl.textContent = '';
-        errEl.textContent = (err && err.message) || '自动保存设置失败';
-      }
-    }
-    function scheduleAutoSave() {
-      clearTimeout(autoSaveTimer);
-      autoSaveTimer = setTimeout(autoSaveAISettings, 700);
-    }
-
-    // API Key 填入后自动保存（防抖），失焦时也立即保存；搜索服务选择和联网开关立即保存。
-    [keyEl, searchKeyEl].forEach(function (el) {
-      el.addEventListener('input', scheduleAutoSave);
-      el.addEventListener('change', autoSaveAISettings);
-    });
-    searchBaseEl.addEventListener('input', scheduleAutoSave);
-    searchBaseEl.addEventListener('change', autoSaveAISettings);
-
-    providerEl.addEventListener('change', function () {
-      var p = AI_PRESETS[providerEl.value];
-      if (p && providerEl.value !== 'custom') {
-        baseEl.value = p.baseUrl;
-        modelEl.value = p.model;
-      }
-    });
-
-    saveBtn.addEventListener('click', async function () {
-      if (saveBtn.disabled) return;
-      errEl.textContent = '';
-      saveBtn.disabled = true;
-      saveBtn.textContent = '保存中…';
-      try {
-        await saveAISettings();
-        toast('设置已保存到 pxpal-config.json', 'ok');
-      } catch (err) {
-        errEl.textContent = (err && err.message) || '保存设置失败';
-      }
-      saveBtn.disabled = false;
-      saveBtn.textContent = '保存设置';
-    });
-
     btn.addEventListener('click', async function () {
       if (btn.disabled) return;
-      var baseUrl = baseEl.value.trim();
-      var model = modelEl.value.trim();
       var prompt = promptEl.value.trim();
-      var webSearch = webSearchEl.checked;
-      var searchProvider = searchProviderEl.value;
-      var searchKey = searchKeyEl.value.trim();
-      var searchBase = searchBaseEl.value.trim();
-      if (!baseUrl) { errEl.textContent = '请填写 API 地址'; baseEl.focus(); return; }
-      if (!model) { errEl.textContent = '请填写模型名称'; modelEl.focus(); return; }
       if (!prompt) { errEl.textContent = '请填写修改需求'; promptEl.focus(); return; }
-      if (webSearch) {
-        if ((searchProvider === 'tavily' || searchProvider === 'brave') && !searchKey && !(hasSearchKey && searchProvider === initialSearchProvider)) {
-          errEl.textContent = '请填写搜索 API Key'; searchKeyEl.focus(); return;
-        }
-        if (searchProvider === 'searxng' && !searchBase) {
-          errEl.textContent = '请填写 SearXNG 服务地址'; searchBaseEl.focus(); return;
-        }
+      if (!cfg.configured) {
+        errEl.textContent = '还没有配置 AI 模型，请先打开设置 → AI 与搜索。';
+        return;
       }
       var recordIds = null;
       if (scopeEl.value === 'visible') {
@@ -2257,14 +2070,14 @@
       btn.disabled = true;
       btn.textContent = 'AI 正在分析…';
       try {
-        await saveAISettings();
         var payload = { prompt: prompt };
         if (recordIds !== null) payload.recordIds = recordIds;
         var res = await api('/api/ai/preview', { method: 'POST', body: JSON.stringify(payload) });
         openAIPreview(res);
       } catch (err) {
-        if (err && err.code === 'ai-not-configured') configBox.open = true;
-        errEl.textContent = (err && err.message) || 'AI 请求失败';
+        var msg = (err && err.message) || 'AI 请求失败';
+        if (err && err.code === 'ai-not-configured') msg = '还没有配置 AI 模型，请先打开设置 → AI 与搜索。';
+        errEl.textContent = msg;
         btn.disabled = false;
         btn.textContent = '生成修改预览';
       }
@@ -2278,12 +2091,13 @@
     var igdbCfg = { clientId: '', clientSecret: '', proxy: '' };
     var pxpalCfg = { baseUrl: '' };
     var about = { version: '', dataPath: '', configPath: '' };
+    await migrateLegacyIGDBConfig();
     try { var loadedAI = await api('/api/ai/config'); if (loadedAI) aiCfg = Object.assign(aiCfg, loadedAI); } catch (e) { /* keep defaults */ }
     try { var loadedIGDB = await api('/api/igdb/config'); if (loadedIGDB) igdbCfg = Object.assign(igdbCfg, loadedIGDB); } catch (e) { /* keep defaults */ }
     try { var loadedPxPal = await api('/api/pxpal/config'); if (loadedPxPal) pxpalCfg = Object.assign(pxpalCfg, loadedPxPal); } catch (e) { /* keep defaults */ }
     try { var loadedAbout = await api('/api/about'); if (loadedAbout) about = Object.assign(about, loadedAbout); } catch (e) { /* keep defaults */ }
 
-    var titles = { appearance: '外观', connections: '连接', ai: 'AI 与搜索', about: '关于' };
+    var titles = { appearance: '外观', data: '数据', connections: '连接', ai: 'AI 与搜索', about: '关于' };
     if (!titles[initialTab]) initialTab = 'appearance';
     var aiProvider = inferAIProvider(aiCfg);
     var aiPreset = AI_PRESETS[aiProvider] || AI_PRESETS.custom;
@@ -2309,6 +2123,7 @@
     var moonIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.6 8.6 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7Z"/></svg>';
     var navIcon = {
       appearance: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 6.7 3.1"/><path d="M8.6 14.8c.8 2.1 2.8 3.5 5.1 3.5"/></svg>',
+      data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg>',
       connections: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.8a4 4 0 0 0 5.7 0l2.5-2.5a4 4 0 0 0-5.7-5.7L11 7.1"/><path d="M14 10.2a4 4 0 0 0-5.7 0l-2.5 2.5a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg>',
       ai: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.2L19 10l-5.1 1.8L12 17l-1.9-5.2L5 10l5.1-1.8L12 3Z"/><path d="m19 14 .8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8L19 14Z"/></svg>',
       about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v7M12 7h.01"/></svg>'
@@ -2323,6 +2138,7 @@
           '</div>' +
           '<nav class="settings-nav" role="tablist" aria-label="设置分类">' +
             '<button type="button" role="tab" data-settings-tab="appearance" aria-selected="false">' + navIcon.appearance + '外观</button>' +
+            '<button type="button" role="tab" data-settings-tab="data" aria-selected="false">' + navIcon.data + '数据</button>' +
             '<button type="button" role="tab" data-settings-tab="connections" aria-selected="false">' + navIcon.connections + '连接</button>' +
             '<button type="button" role="tab" data-settings-tab="ai" aria-selected="false">' + navIcon.ai + 'AI 与搜索</button>' +
             '<button type="button" role="tab" data-settings-tab="about" aria-selected="false">' + navIcon.about + '关于</button>' +
@@ -2347,6 +2163,24 @@
                   '<label class="settings-switch" title="光盘盒渲染"><input type="checkbox" id="settings-case-render"' + (state.caseRender ? ' checked' : '') + ' aria-label="光盘盒渲染"><span class="settings-switch-track"></span></label>' +
                 '</div>' +
               '</div>' +
+            '</section>' +
+            '<section class="settings-panel" data-settings-panel="data" hidden>' +
+              '<p class="settings-lead">导入与导出收藏数据。导入会先预览条数与记录名，确认后整体覆盖本地收藏，并在写入前自动备份。</p>' +
+              '<div class="settings-card">' +
+                '<div class="settings-row">' +
+                  '<div class="settings-row-copy"><b>导入 JSON</b><span>从备份文件恢复收藏；先预览，确认后覆盖当前数据</span></div>' +
+                  '<button type="button" class="btn" id="settings-import-json">选择文件</button>' +
+                '</div>' +
+                '<div class="settings-row">' +
+                  '<div class="settings-row-copy"><b>导出 JSON</b><span>完整字段，可再次导入</span></div>' +
+                  '<button type="button" class="btn" id="settings-export-json">导出</button>' +
+                '</div>' +
+                '<div class="settings-row">' +
+                  '<div class="settings-row-copy"><b>导出 CSV</b><span>中文表头，方便用 Excel 直接查看</span></div>' +
+                  '<button type="button" class="btn" id="settings-export-csv">导出</button>' +
+                '</div>' +
+              '</div>' +
+              '<p class="settings-note">CSV 仅支持导出，不能导入；导入 / 拉取 / AI 修改前会自动备份到数据目录的 backups 文件夹。</p>' +
             '</section>' +
             '<section class="settings-panel" data-settings-panel="connections" hidden>' +
               '<p class="settings-lead">连接信息只保存在本机。PxPal 登录 PIN 只在本次运行中保留，不写入磁盘。</p>' +
@@ -2454,6 +2288,17 @@
       settingsCase.addEventListener('change', function () { setCaseRender(settingsCase.checked); });
     }
     syncCaseToggle();
+
+    // 数据：导入 / 导出（复用主页面的导入预览与导出下载逻辑）。
+    var dataImportBtn = $('#settings-import-json', overlay);
+    var fileInput = $('#file-input');
+    if (dataImportBtn && fileInput) {
+      dataImportBtn.addEventListener('click', function () { fileInput.click(); });
+    }
+    var dataExportJsonBtn = $('#settings-export-json', overlay);
+    if (dataExportJsonBtn) dataExportJsonBtn.addEventListener('click', function () { exportData('json'); });
+    var dataExportCsvBtn = $('#settings-export-csv', overlay);
+    if (dataExportCsvBtn) dataExportCsvBtn.addEventListener('click', function () { exportData('csv'); });
 
     // PxPal 地址。
     var pxpalSave = $('#settings-pxpal-save', overlay);
@@ -2717,10 +2562,6 @@
     return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
   }
   async function exportData(format) {
-    var menu = $('#export-menu');
-    if (menu) menu.hidden = true;
-    var exportBtn = $('#btn-export');
-    if (exportBtn) exportBtn.setAttribute('aria-expanded', 'false');
     try {
       var res = await fetch('/api/export?format=' + encodeURIComponent(format));
       if (!res.ok) {
@@ -2791,8 +2632,6 @@
     var searchInput = $('#search');
     var searchClear = $('#search-clear');
     var sortSelect = $('#sort');
-    var exportMenu = $('#export-menu');
-    var exportBtn = $('#btn-export');
     var fileInput = $('#file-input');
 
     function closeSidebarOnNarrow() {
@@ -2872,7 +2711,6 @@
       if (rec) openDetail(rec);
     });
 
-    $('#btn-import').addEventListener('click', function () { fileInput.click(); });
     $('#empty-sync').addEventListener('click', openSyncDialog);
     $('#btn-sync').addEventListener('click', openSyncDialog);
     $('#btn-ai').addEventListener('click', openAIDialog);
@@ -2895,20 +2733,7 @@
       handleImportFile(file);
     });
 
-    exportBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var willShow = exportMenu.hidden;
-      exportMenu.hidden = !willShow;
-      exportBtn.setAttribute('aria-expanded', String(willShow));
-    });
-    $$('#export-menu button').forEach(function (b) {
-      b.addEventListener('click', function () { exportData(b.dataset.format); });
-    });
     document.addEventListener('click', function (e) {
-      if (!exportMenu.hidden && !e.target.closest('#export-dropdown')) {
-        exportMenu.hidden = true;
-        exportBtn.setAttribute('aria-expanded', 'false');
-      }
       var detailMenu = $('#detail-menu');
       if (detailMenu && !detailMenu.hidden && !e.target.closest('#detail-panel .dropdown')) {
         detailMenu.hidden = true;
@@ -2964,6 +2789,7 @@
       document.documentElement.dataset.caseRender = state.caseRender ? 'on' : 'off';
       syncViewButtons();
       bindEvents();
+      migrateLegacyIGDBConfig();
       // 元数据与收藏列表并行读取，减少一次启动时的串行等待。
       await Promise.all([reloadMeta(), reloadRecords()]);
     } catch (err) {

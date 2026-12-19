@@ -1285,7 +1285,6 @@ html[data-theme="dark"] .side-panel { border-color: rgba(255, 255, 255, 0.09); }
   gap: 12px;
   padding: 12px;
 }
-.side-settings-btn { margin-left: auto; flex: none; }
 .side-avatar {
   width: 42px;
   height: 42px;
@@ -1388,14 +1387,13 @@ html[data-theme="dark"] .side-panel { border-color: rgba(255, 255, 255, 0.09); }
 .platform-tile.active .pt-count { color: var(--text); opacity: 0.8; }
 
 .side-foot {
-  position: relative;
   flex: none;
   display: grid;
   gap: 8px;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
 }
-.side-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.side-actions { display: flex; align-items: center; justify-content: center; gap: 18px; }
 .side-icon-btn {
   width: 34px;
   height: 34px;
@@ -1417,8 +1415,6 @@ html[data-case-render="off"] .case-toggle .icon-case-on { display: none; }
 html[data-case-render="off"] .case-toggle .icon-case-off { display: block; }
 .side-connected { display: flex; align-items: center; gap: 7px; padding: 0 2px; font-size: 11.5px; color: var(--muted); }
 .side-dot { width: 7px; height: 7px; border-radius: 50%; background: #19b36b; box-shadow: 0 0 0 3px rgba(25, 179, 107, 0.14); flex: none; }
-.side-foot .dropdown { position: static; }
-.side-foot .menu { top: auto; bottom: calc(100% + 8px); left: 12px; right: 12px; width: auto; min-width: 0; }
 
 .workspace { flex: 1; min-width: 0; height: 100%; }
 .workspace-panel {
@@ -1985,9 +1981,6 @@ html[data-case-render="off"] .cover .banner,
 html[data-case-render="off"] .cover:after { display: none; }
 
 /* ---------- v1.4.0：设置界面 ---------- */
-.side-settings-btn { width: 32px; height: 32px; }
-.side-settings-btn svg { width: 15px; height: 15px; }
-
 .modal.settings {
   width: min(940px, 100%);
   height: min(740px, calc(100vh - 44px));
@@ -2148,3 +2141,9 @@ html[data-case-render="off"] .cover:after { display: none; }
   .settings-theme-options { flex-direction: column; }
   .settings-meta-value { max-width: 56%; }
 }
+
+/* AI 修改弹窗中的设置摘要（具体配置在设置界面） */
+.ai-config-summary { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.ai-config-summary-copy { min-width: 0; display: grid; gap: 3px; }
+.ai-config-summary-copy b { font-size: 13px; font-weight: 650; }
+.ai-config-summary-copy span { font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
