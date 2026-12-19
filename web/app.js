@@ -88,6 +88,7 @@
     hideSplash();
   }, 15000);
   var modalEl = null;
+  var tutorialEl = null;
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -731,10 +732,39 @@
     return overlay;
   }
   function closeModal() {
+    closeIGDBTutorial();
     if (modalEl) {
       modalEl.remove();
       modalEl = null;
     }
+  }
+  function closeIGDBTutorial() {
+    if (tutorialEl) {
+      tutorialEl.remove();
+      tutorialEl = null;
+    }
+  }
+  // IGDB 申请教程独立弹窗：不改变设置页布局，也不关闭设置界面。
+  function openIGDBTutorial(contentHTML) {
+    closeIGDBTutorial();
+    var overlay = document.createElement('div');
+    overlay.className = 'overlay tutorial-overlay';
+    overlay.innerHTML = '<div class="modal tutorial-modal" role="dialog" aria-modal="true" aria-label="IGDB 申请教程" tabindex="-1">' +
+      '<div class="modal-head"><h3>IGDB 申请教程</h3><button type="button" class="icon-btn sm" data-tutorial-close aria-label="关闭">' + CLOSE_ICON + '</button></div>' +
+      '<p class="form-hint">IGDB 使用 Twitch 应用凭据；按以下步骤在 Twitch 开发者控制台创建应用，再把 Client ID / Client Secret 填回设置。</p>' +
+      '<div class="settings-tutorial tutorial-body">' + (contentHTML || '') + '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn primary" data-tutorial-close>知道了</button></div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    tutorialEl = overlay;
+    overlay.addEventListener('mousedown', function (e) {
+      if (e.target === overlay) closeIGDBTutorial();
+    });
+    $$('[data-tutorial-close]', overlay).forEach(function (btn) {
+      btn.addEventListener('click', closeIGDBTutorial);
+    });
+    var modal = overlay.querySelector('.modal');
+    if (modal) setTimeout(function () { try { modal.focus({ preventScroll: true }); } catch (e) { modal.focus(); } }, 30);
   }
 
   var CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -2204,7 +2234,7 @@
               '<div class="settings-card">' +
                 '<div class="settings-card-head settings-card-head-row">' +
                   '<div><b>IGDB 直连搜索</b><span>在添加游戏盘搜索游戏库时使用，需要 Twitch 应用凭据。</span></div>' +
-                  '<button type="button" class="btn settings-guide-btn" id="settings-igdb-guide" aria-expanded="false" aria-controls="settings-igdb-tutorial">IGDB 申请教程</button>' +
+                  '<button type="button" class="btn settings-guide-btn" id="settings-igdb-guide" aria-haspopup="dialog">IGDB 申请教程</button>' +
                 '</div>' +
                 '<div class="settings-tutorial" id="settings-igdb-tutorial" hidden>' +
                   '<p><b>申请地址</b></p>' +
@@ -2324,19 +2354,11 @@
     }
     syncCaseToggle();
 
-    // IGDB 申请教程：按钮展开 / 收起，不离开设置界面。
+    // IGDB 申请教程：在设置界面之上打开独立教程弹窗，不改变字段布局。
     var igdbGuideBtn = $('#settings-igdb-guide', overlay);
     var igdbGuidePanel = $('#settings-igdb-tutorial', overlay);
     if (igdbGuideBtn && igdbGuidePanel) {
-      igdbGuideBtn.addEventListener('click', function () {
-        var opening = igdbGuidePanel.hidden;
-        igdbGuidePanel.hidden = !opening;
-        igdbGuideBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-        igdbGuideBtn.textContent = opening ? '收起教程' : 'IGDB 申请教程';
-        if (opening) {
-          try { igdbGuidePanel.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ }
-        }
-      });
+      igdbGuideBtn.addEventListener('click', function () { openIGDBTutorial(igdbGuidePanel.innerHTML); });
     }
 
     // 数据：导入 / 导出（复用主页面的导入预览与导出下载逻辑）。
@@ -2814,13 +2836,10 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        if (tutorialEl) { closeIGDBTutorial(); return; }
         if (modalEl) { closeModal(); return; }
         var detailPanel = $('#detail-panel');
         if (detailPanel && !detailPanel.hidden) { closeDetail(); return; }
-        if (!exportMenu.hidden) {
-          exportMenu.hidden = true;
-          exportBtn.setAttribute('aria-expanded', 'false');
-        }
         return;
       }
       var typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable);

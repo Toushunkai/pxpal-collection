@@ -2185,3 +2185,8 @@ html[data-case-render="off"] .cover:after { display: none; }
   cursor: pointer;
 }
 .settings-tutorial .settings-link:hover { color: var(--accent-2); }
+
+/* IGDB 申请教程独立弹窗 */
+.overlay.tutorial-overlay { z-index: 120; }
+.modal.tutorial-modal { width: min(820px, 100%); }
+.modal.tutorial-modal .settings-tutorial { margin: 0; }
