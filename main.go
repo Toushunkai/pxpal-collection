@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.3.2"
+const appVersion = "1.3.3"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -369,6 +369,8 @@ func (a *App) handler() http.Handler {
 			a.serveWeb(w, r, "web/index.html", "text/html; charset=utf-8")
 		case p == "/style.css":
 			a.serveWeb(w, r, "web/style.css", "text/css; charset=utf-8")
+		case p == "/splash.css":
+			a.serveWeb(w, r, "web/splash.css", "text/css; charset=utf-8")
 		case p == "/app-icon.png":
 			a.serveWeb(w, r, "web/app-icon.png", "image/png")
 		case strings.HasPrefix(p, "/plat-") && strings.HasSuffix(p, ".webp"):

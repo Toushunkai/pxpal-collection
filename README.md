@@ -1,9 +1,9 @@
-# PxPal 收藏 · Windows 本地游戏盘管理（v1.3.2）
+# PxPal 收藏 · Windows 本地游戏盘管理（v1.3.3）
 
 一个 **单文件 Windows 小程序**：双击即可运行，无需安装 Node / Go / Python 等任何运行环境。
 界面在程序自己的窗口（内嵌 WebView2）中打开，支持导入 / 导出游戏盘数据、与 PxPal **双向同步**（拉取 / 推送，新增 / 修改 / 删除均先预览再确认），并可配置大模型按自然语言需求修改收藏。
 
-- **版本**：1.3.2
+- **版本**：1.3.3
 - **更新记录**：见仓库根目录 `CHANGELOG.md` 与 GitHub Release 说明
 - **程序**：`PxPalCollection.exe`（约 8.9MB，Windows 10/11 x64）
 - **默认数据**：首次启动为空收藏（0 条），不内置任何历史收藏记录；可通过「从 PxPal 同步」拉取，或导入 JSON / 手动添加
@@ -12,6 +12,14 @@
 - **界面布局**：参照 PxPal 的「左侧导航 + 右侧玻璃主面板」；窄窗口侧栏变为抽屉，网格变为 4 列
 
 ## 界面预览
+
+### 启动加载界面
+
+启动时先显示带应用图标的加载界面，浅色 / 深色跟随当前主题；数据与元数据加载完成后淡出。
+
+![启动加载界面（浅色）](docs/screenshots/splash-light.png)
+
+![启动加载界面（深色）](docs/screenshots/splash-dark.png)
 
 ### 空收藏状态
 
@@ -71,9 +79,10 @@
 | **AI 修改收藏** | 点击侧栏的 ✨ 按钮，配置 OpenAI 兼容大模型（DeepSeek / OpenAI / OpenRouter / 硅基流动 / Moonshot / 本地 Ollama / 自定义）；用自然语言指定「当前显示」或「全部收藏」的修改需求，可开启联网搜索（Bing RSS 免 Key / Tavily / Brave / SearXNG）让模型先查外部资料，再生成修改建议；AI 只生成建议，界面逐条列出要修改的游戏和字段变更（修改前 → 修改后），确认后才写入本地数据并自动备份；API Key 只保存在本机配置文件，不回显到页面；一次最多处理 200 条记录 |
 | 界面 | 浅色 / 深色主题、PxPal 风格玻璃面板与冷色渐变背景、侧栏可折叠、窄窗口抽屉 + 4 列网格、Toast 提示 |
 | 本地服务 | 只监听 `127.0.0.1`，数据保存在本机；页面在程序自己的窗口（内嵌 WebView2）中打开 |
+| 启动加载界面 | 启动时先显示带应用图标的加载界面：应用名、图标、载入提示、进度条、本地数据说明与版本号；浅色 / 深色跟随当前主题，数据与元数据加载完成后淡出。WebView2 首屏就绪前主窗口保持隐藏，避免启动白屏；页面回调异常时 3 秒后兜底显示窗口 |
 | 程序窗口 | 内嵌 WebView2 的原生窗口，带自定义图标与标题「PxPal 收藏」；**自动记住上次调整后的窗口大小**（保存于数据目录的 `pxpal-config.json`，下次启动按该大小居中打开；最小化/最大化不覆盖普通大小）；关闭窗口即退出；缺少 WebView2 运行时自动回退到系统浏览器 |
-| 启动优化 | 当前格式数据直接解析；数据未变化时不重写 `pxpal-data.json`；本机记录 ID 重启后保持稳定；已有数据文件时不再每次在 exe 目录创建临时文件；WebView2 缓存目录改用 LocalAppData（旧 Roaming 目录自动迁移）；首页元数据与收藏列表并行请求 |
-| 程序图标 / 头像 | 自定义应用图标（多尺寸 16/32/48/64/128/256 ico，透明圆角）：exe 文件图标、程序窗口图标与页面 favicon 统一；侧栏顶部在连接 PxPal 后显示从 PxPal `/api/avatar` 同步的 **PSN 用户头像**（缓存为 `avatar.png`），尚未同步时用应用图标兜底 |
+| 启动优化 | 当前格式数据直接解析；数据未变化时不重写 `pxpal-data.json`；本机记录 ID 重启后保持稳定；已有数据文件时不再每次在 exe 目录创建临时文件；WebView2 缓存目录改用 LocalAppData（旧 Roaming 目录自动迁移）；首页元数据与收藏列表并行请求；首屏用加载界面替代启动白屏 |
+| 程序图标 / 头像 | 收藏主题应用图标（盘盒、光盘、手柄、收藏徽章与清单元素；多尺寸 16/32/48/64/128/256 ico，透明圆角）：exe 文件图标、程序窗口图标、页面 favicon 与启动加载界面统一；侧栏顶部在连接 PxPal 后显示从 PxPal `/api/avatar` 同步的 **PSN 用户头像**（缓存为 `avatar.png`），尚未同步时用应用图标兜底 |
 
 ## 导入 / 导出格式
 
@@ -307,7 +316,7 @@ pxpal-collection/
 ├── msgbox_other.go
 ├── console_windows.go   # Windows 控制台辅助（GUI 构建未使用）
 ├── console_other.go
-├── web/                 # index.html / style.css / app.js + 平台标识小图（嵌入 exe）
+├── web/                 # index.html / splash.css / style.css / app.js + 平台标识小图（嵌入 exe）
 ├── meta.json            # PxPal 可选项/中文标签（嵌入 exe）
 ├── app.ico / app.manifest
 ├── rsrc_windows_amd64.syso   # 图标 + 清单资源
@@ -341,7 +350,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 每次更新前：提升版本号 → 更新 `VERSION` / `appVersion` / README → 在 `CHANGELOG.md` 增加对应 `## vX.Y.Z - 日期` 段落 → 把 `app.manifest` 的 `assemblyIdentity` 改为 `X.Y.Z.0` 并重新生成 `rsrc_windows_amd64.syso` → 重新编译并生成 `dist/PxPalCollection-vX.Y.Z-win64.zip`。
 - 提交并推送后，`.github/workflows/release.yml` 会读取 `VERSION`，从 `CHANGELOG.md` 提取对应版本段落作为 Release 说明，并创建 / 更新 GitHub Release 附件。
 
-## 已验证项（v1.3.2）
+## 已验证项（v1.3.3）
 
 - Go 单元测试 / `go vet` 全部通过：AI 配置读写 / API Key 不泄露 / 模拟模型端到端预览与应用、AI 修改范围与字段校验、备份与过期检查；新增 / 修改 / 删除计划、逐字段修改清单（含日期与选项标签）、远端 id 匹配、更新接口回退、推送请求体、拉取计划、IGDB 平台映射与封面地址、统一配置文件读写 / 迁移 / 损坏回退。
 - 本地模拟 PxPal 服务的双向同步测试：空本地拉取、再次拉取无增量、修改本地价格后推送预览「修改 1 条」、应用时调用更新接口并回写远端 id、导入导出不携带远端 id。
@@ -350,6 +359,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 默认排序测试（jsdom）：以乱序返回 3 条不同购入日期记录和 1 条无购入日期记录，确认默认按购入日期新 → 旧排列、无日期记录排在最后；排序下拉框默认项文案为「默认顺序」。
 - 光盘盒渲染开关测试（jsdom）：关闭后平台横幅隐藏、卡盒内边距与背景移除、封面图片仍保留；重新开启恢复卡盒；刷新后读取本地保存的关闭状态，按钮的 `aria-pressed`、提示文字、状态图标与渲染保持一致。
 - 启动优化测试：当前数据文件格式且内容未变化时，重新打开不重写文件；本机记录 ID 与 PxPal 映射保持；旧版 v2 数据文件升级到 v3 时保留 ID。Linux 本地服务就绪基准（不含 WebView2 初始化）：106 条约 8.6ms → 5.8ms，10,000 条约 326ms → 76ms。
+- 启动加载界面：用无头 Chrome 在延迟接口请求的条件下截图核对浅色 / 深色加载界面（1280×800），确认新图标、标题、进度条、本地数据说明与版本号；普通加载流程下 3 秒后 `#splash` 已从 DOM 移除，主界面正常显示；`splash_test.go` 校验页面、样式、脚本与 Windows 窗口的启动界面接线。WebView2 主窗口「首屏回调前隐藏、3 秒兜底显示」与新版多尺寸图标已随 Windows 版交叉编译通过，未在真实 Windows 桌面环境验证。
 - 本地模拟大模型接口测试：AI 配置 → 输入需求 → 生成修改预览（列出价格变化）→ 应用 → 本地记录更新，并验证写入前自动备份。
 - 模型配置状态测试：远程服务商填写接口地址和模型但未填 API Key 时不显示「已配置」；清除已保存的 API Key 后状态立即变为「尚未配置」；本地 Ollama、本机或局域网接口不需要 API Key；缺少必需 API Key 时生成预览会被明确拦截。
 - 本币价格同步回归测试：模拟 PxPal 返回 `priceCurrency=CNY、localizedPrice=230` 时，拉取预览不再把「本币价格 未填写 → 230」列为修改；外币记录仍正常比较/同步。真实 PxPal 的 106 条 CNY 记录均确认 `localizedPrice` 等于 `purchasePrice`，现在会被忽略/清空；用真实数据拉取预览时，匹配记录更新数为 0，不再出现本币价格假修改。
@@ -361,4 +371,4 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 添加游戏盘：先搜索游戏库再选封面，选中后自动带入名称 / 游戏 ID / 封面 / 平台并保存；直连 IGDB 与通过 PxPal 两种方式可切换；直连 IGDB 的代理测试、空查询提示、配置回填正常。
 - 界面：PxPal 风格侧栏 / 主面板、状态与平台筛选、7 列网格（窄屏 4 列）、列表视图、右侧详情检查器（返回 / 编辑 / 删除 / Esc）、同步弹窗与搜索弹窗、空状态、深色主题、PSN 头像同步均验证通过；无 console 报错、无失败请求。
 - 配置与窗口：窗口大小与 IGDB 设置写入同一 `pxpal-config.json` 且互不覆盖；旧 `pxpal-window.json` 与旧 localStorage 设置可迁移；窗口尺寸逻辑有单元测试。
-- **说明**：以上运行测试在 Linux 环境用同一套 Go 源码 + 相同参数编译的 Linux 版完成；Windows exe 由同一源码交叉编译（含图标资源），未在真实 Windows 桌面环境运行验证（WebView2 窗口、资源管理器图标、窗口大小等 Windows 原生行为未实机验证）。
+- **说明**：以上运行测试在 Linux 环境用同一套 Go 源码 + 相同参数编译的 Linux 版完成；Windows exe 由同一源码交叉编译（含图标资源），未在真实 Windows 桌面环境运行验证（WebView2 窗口、启动加载界面的窗口显示时机、资源管理器图标、窗口大小等 Windows 原生行为未实机验证）。

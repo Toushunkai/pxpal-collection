@@ -22,6 +22,7 @@ var (
 	procGetWindowRect = user32DLL.NewProc("GetWindowRect")
 	procIsIconic      = user32DLL.NewProc("IsIconic")
 	procIsZoomed      = user32DLL.NewProc("IsZoomed")
+	procShowWindow    = user32DLL.NewProc("ShowWindow")
 )
 
 type winRect struct {
@@ -83,8 +84,25 @@ func showAppWindow(pageURL, dataPath string) (ok bool) {
 	}
 	defer w.Destroy()
 
-	// 轮询记录用户调整后的普通窗口大小；最小化/最大化时保持上一次普通大小。
 	hwnd := uintptr(w.Window())
+	// WebView2 的首个页面就绪前，窗口默认会短暂显示一块白底。先将主窗口隐藏，
+	// 等页面里的加载界面（#splash）完成首帧后，由 pxpalSplashReady 回调再显示；
+	// 若绑定或页面加载异常，3 秒后兜底显示，绝不一直隐藏窗口。
+	procShowWindow.Call(hwnd, 0) // SW_HIDE
+	var revealOnce sync.Once
+	reveal := func() {
+		revealOnce.Do(func() {
+			w.Dispatch(func() {
+				procShowWindow.Call(hwnd, 1) // SW_SHOWNORMAL
+			})
+		})
+	}
+	_ = w.Bind("pxpalSplashReady", func() {
+		reveal()
+	})
+	fallbackShow := time.AfterFunc(3*time.Second, reveal)
+
+	// 轮询记录用户调整后的普通窗口大小；最小化/最大化时保持上一次普通大小。
 	var mu sync.Mutex
 	lastW, lastH := width, height
 	stopPoll := make(chan struct{})
@@ -109,6 +127,7 @@ func showAppWindow(pageURL, dataPath string) (ok bool) {
 
 	w.Navigate(pageURL)
 	w.Run()
+	fallbackShow.Stop()
 	close(stopPoll)
 	<-pollDone
 	mu.Lock()

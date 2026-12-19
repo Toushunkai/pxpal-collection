@@ -63,6 +63,30 @@
   };
 
   var state = { records: [], platform: 'all', status: 'all', search: '', sort: 'default', view: 'grid', caseRender: true };
+
+  // 启动加载界面：至少展示一小段时间，避免数据读取过快时闪一下就消失；首屏就绪后淡出并移除。
+  var SPLASH_MIN_MS = 650;
+  var splashShownAt = Date.now();
+  var splashHideTimer = null;
+  function hideSplash() {
+    var splash = document.getElementById('splash');
+    if (!splash) return;
+    if (splashHideTimer) clearTimeout(splashHideTimer);
+    var wait = Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt));
+    splashHideTimer = setTimeout(function () {
+      if (!splash.parentNode) return;
+      splash.classList.add('is-leaving');
+      splash.setAttribute('aria-hidden', 'true');
+      setTimeout(function () {
+        if (splash.parentNode) splash.parentNode.removeChild(splash);
+      }, 360);
+    }, wait);
+  }
+  // 极端情况下（前端脚本异常）也不让加载界面永久挡住操作。
+  splashHideTimer = setTimeout(function () {
+    splashHideTimer = null;
+    hideSplash();
+  }, 15000);
   var modalEl = null;
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -2553,23 +2577,25 @@
 
   async function init() {
     try {
-      var v = localStorage.getItem('pxpal_view');
-      if (v === 'grid' || v === 'list') state.view = v;
-      state.caseRender = localStorage.getItem('pxpal_case_render') !== 'off';
-      // 旧版本可能保存过 PIN，启动时统一清除；PIN 不再落盘
-      localStorage.removeItem('pxpal_sync_pin');
-      localStorage.removeItem('pxpal_sync_remember');
-    } catch (e) { /* ignore */ }
-    document.documentElement.dataset.caseRender = state.caseRender ? 'on' : 'off';
-    syncViewButtons();
-    bindEvents();
-    try {
+      try {
+        var v = localStorage.getItem('pxpal_view');
+        if (v === 'grid' || v === 'list') state.view = v;
+        state.caseRender = localStorage.getItem('pxpal_case_render') !== 'off';
+        // 旧版本可能保存过 PIN，启动时统一清除；PIN 不再落盘
+        localStorage.removeItem('pxpal_sync_pin');
+        localStorage.removeItem('pxpal_sync_remember');
+      } catch (e) { /* ignore */ }
+      document.documentElement.dataset.caseRender = state.caseRender ? 'on' : 'off';
+      syncViewButtons();
+      bindEvents();
       // 元数据与收藏列表并行读取，减少一次启动时的串行等待。
       await Promise.all([reloadMeta(), reloadRecords()]);
     } catch (err) {
       var sub = $('#hero-sub');
       if (sub) sub.textContent = '加载失败：' + ((err && err.message) || '未知错误');
       toast('加载数据失败：' + ((err && err.message) || '未知错误'), 'error');
+    } finally {
+      hideSplash();
     }
   }
 
