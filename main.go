@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.3.3"
+const appVersion = "1.4.0"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -511,6 +511,17 @@ func (a *App) handler() http.Handler {
 				return
 			}
 			a.handlePxPalConfig(w, r)
+		case p == "/api/about":
+			if r.Method != http.MethodGet {
+				methodNotAllowed(w)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"app":        appID,
+				"version":    appVersion,
+				"dataPath":   a.dataPath,
+				"configPath": configFilePath(a.dataPath),
+			})
 		case p == "/api/quit":
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w)
