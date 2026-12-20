@@ -324,8 +324,10 @@
     if (a < 0) return '净收益 ' + fmtMoney(-a);
     return '保本';
   }
-  // PxPal 实体盘封面渲染：按 PxPal 前端 cover 组件（case-plastic + banner + art）移植。
-  // 封面图仍来自记录里的 gameIconUrl，不内置任何游戏封面图片。
+  // PxPal 实体盘封面渲染：按 PxPal 前端 cover 组件规则移植。
+  // 主封面优先使用 coverUrl（可能是带平台横幅的本地化封面），其次 gameIconUrl；
+  // 程序不内置任何游戏封面图片。与 PxPal 关联的记录会通过本机服务代理并缓存
+  // PxPal 的 case-front 卡盒图；取不到时按同样的 CSS 规则回退渲染。
   var PXPAL_CASES = {
     PS5: { color: '#0865ED', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['3.2%', '3.2%', '2.2%', '0%'] },
     PS_VR2: { color: '#0865ED', topRadius: '4.2%', bottomRadius: '4.2%', rim: ['3.2%', '3.2%', '2.2%', '0%'] },
@@ -366,10 +368,52 @@
   var COVER_SIZES = {
     PS5: [135, 170], PS4: [135, 170], PS3: [135, 170], PS_VR: [135, 170], PS_VR2: [135, 170],
     XBOX_SERIES: [135, 170], XBOX_ONE: [135, 170], XBOX_360: [135, 170],
-    NINTENDO_SWITCH: [105, 170], NINTENDO_SWITCH_2: [105, 170],
+    NINTENDO_SWITCH: [105, 170], NINTENDO_SWITCH_2: [105, 170], NINTENDO_3DS: [132, 125],
     PS_VITA: [105, 135], PSP: [99, 168], PS1: [142, 125], PS2: [135, 191], XBOX: [135, 190],
     _: [135, 170]
   };
+
+  function coverSource(rec) {
+    var src = rec.cover || rec.coverUrl || rec.gameIconUrl || rec.thumbCoverUrl || '';
+    if (/^https?:\/\/images\.igdb\.com\//i.test(src)) {
+      src = src.replace(/\/t_(?:thumb|cover_small|cover_big_2x|cover_big|micro)\//, '/t_cover_big_2x/');
+    }
+    return src;
+  }
+  function coverCaseInfo(rec) {
+    var p = String(rec.platform || '').trim().toUpperCase();
+    var packaging = String(rec.coverPackaging || '').trim().toUpperCase();
+    if (packaging === 'CARDBOARD_BOX') {
+      return { kind: 'cardboard', color: '#ECE8E0', topRadius: '2px', bottomRadius: '2px', rim: ['0%', '0%', '0%', '0%'], clear: false, special: true };
+    }
+    if (packaging === 'STEELBOOK') {
+      return { kind: 'steelbook', color: '#45474A', topRadius: '3.4%', bottomRadius: '3.4%', rim: ['0%', '0%', '0%', '0%'], clear: false, special: true };
+    }
+    var cfg = PXPAL_CASES[p] || PXPAL_CASES._;
+    return { kind: 'plastic', color: cfg.color, topRadius: cfg.topRadius, bottomRadius: cfg.bottomRadius, rim: cfg.rim, clear: !!cfg.clear, special: false };
+  }
+  function coverDims(rec, noBanner) {
+    if (noBanner) return [3, 4];
+    var cw = Number(rec.caseFrontWidth), ch = Number(rec.caseFrontHeight);
+    if (isFinite(cw) && isFinite(ch) && cw > 0 && ch > 0) return [cw, ch];
+    var p = String(rec.platform || '').trim().toUpperCase();
+    var packaging = String(rec.coverPackaging || '').trim().toUpperCase();
+    if (packaging === 'STEELBOOK') {
+      if (p === 'PS2' || p === 'XBOX' || p === 'XBOX_360') return [135, 190];
+      if (p === 'NINTENDO_SWITCH' || p === 'NINTENDO_SWITCH_2') return [105, 170];
+      if (p === 'NINTENDO_3DS') return [132, 125];
+      return [135, 171];
+    }
+    var dims = COVER_SIZES[p] || COVER_SIZES._;
+    var ar = Number(rec.coverAspectRatio);
+    if (isFinite(ar) && ar > 0.1 && ar < 5) return [dims[1] * ar, dims[1]];
+    return dims;
+  }
+  function coverStageStyle(dims) {
+    var scale = Math.min(1, 142 / dims[0], 191 / dims[1]);
+    return 'width:' + (dims[0] * scale / 142 * 100).toFixed(2) + '%;height:' +
+      (dims[1] * scale / 191 * 100).toFixed(2) + '%;--cover-ratio:' + (dims[0] / dims[1]) + ';';
+  }
 
   function platformBannerHTML(platform) {
     var p = String(platform || '').toUpperCase();
@@ -394,40 +438,60 @@
     return '<span class="banner' + (cfg.layout === 'centered' ? ' centered' : '') + '" style="background:' + cfg.bg + '">' + inner + '</span>';
   }
 
-  function coverStageHTML(rec, extraClass) {
-    var src = rec.cover || rec.gameIconUrl || '';
+  function coverCaseMarkup(rec, src, noBanner, extraClass) {
     var name = displayName(rec);
     var platform = String(rec.platform || '').trim();
     var p = platform.toUpperCase();
-    var thumbOnly = /(^|\s)(gs-cover|picked-cover|sync-cover)(\s|$)/.test(extraClass || '');
-    var showBanner = !!(platform && !thumbOnly);
-    var cfg = PXPAL_CASES[p] || PXPAL_CASES._;
-    var dims = COVER_SIZES[p] || COVER_SIZES._;
-    var scale = Math.min(1, 142 / dims[0], 191 / dims[1]);
-    var style = 'width:' + (dims[0] * scale / 142 * 100).toFixed(2) + '%;height:' +
-      (dims[1] * scale / 191 * 100).toFixed(2) + '%;' +
-      '--cover-ratio:' + (dims[0] / dims[1]) + ';' +
-      '--case-color:' + cfg.color + ';' +
-      '--case-r-top:' + cfg.topRadius + ';' +
-      '--case-r-bottom:' + cfg.bottomRadius + ';' +
-      '--rim-top:' + cfg.rim[0] + ';' +
-      '--rim-right:' + cfg.rim[1] + ';' +
-      '--rim-bottom:' + cfg.rim[2] + ';' +
-      '--rim-left:' + cfg.rim[3] + ';';
-    var classes = 'cover cover-' + p.toLowerCase() + ' case-plastic' + (cfg.clear ? ' case-clear' : '');
+    var info = coverCaseInfo(rec);
+    var dims = coverDims(rec, noBanner);
+    var style = coverStageStyle(dims);
+    if (!noBanner) {
+      style += '--case-color:' + info.color + ';--case-r-top:' + info.topRadius + ';--case-r-bottom:' + info.bottomRadius + ';' +
+        '--rim-top:' + info.rim[0] + ';--rim-right:' + info.rim[1] + ';--rim-bottom:' + info.rim[2] + ';--rim-left:' + info.rim[3] + ';';
+    }
+    var scanned = !!rec.coverIncludesPlatformBanner;
+    var special = info.special;
+    var embedded = !noBanner && !special && p === 'XBOX_ONE';
+    var showBanner = !noBanner && !special && (!scanned || embedded);
+    var classes = 'cover cover-' + p.toLowerCase();
+    if (extraClass) classes += ' ' + extraClass;
+    if (!noBanner) classes += ' case-' + info.kind + (info.clear ? ' case-clear' : '');
+    if (scanned) classes += ' scanned';
+    if (embedded) classes += ' case-embedded-banner';
+    if (special) classes += ' special-packaging';
     var banner = showBanner ? platformBannerHTML(platform) : '';
     var art = '<span class="art" style="background:linear-gradient(150deg,#3a4a63 0%,rgba(10,13,20,.9) 100%)">' +
       '<span class="initials">' + esc(initials(name)) + '</span>' +
       (src ? '<img src="' + esc(src) + '" alt="' + esc(name) + '" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
       '</span>';
-    return '<div class="cover-stage' + (extraClass ? ' ' + extraClass : '') + '">' +
-      '<span class="' + classes + '" style="' + style + '">' +
+    return '<span class="' + classes + '" style="' + style + '">' +
       '<span class="case-insert">' + banner + art + '</span>' +
-      '</span></div>';
+      '</span>';
+  }
+
+  function coverStageHTML(rec, extraClass) {
+    var src = coverSource(rec);
+    var name = displayName(rec);
+    var thumbOnly = /(^|\s)(gs-cover|picked-cover|sync-cover)(\s|$)/.test(extraClass || '');
+    var stageClass = 'cover-stage' + (extraClass ? ' ' + extraClass : '');
+    if (!thumbOnly && rec.caseFrontUrl) {
+      var dims = coverDims(rec, false);
+      var style = coverStageStyle(dims);
+      var native = '<span class="cover cover-native" style="' + style + '">' +
+        '<img class="case-front" src="' + esc(rec.caseFrontUrl) + '" alt="" draggable="false" loading="lazy" decoding="async" onerror="this.closest(\'.cover-stage\').classList.add(\'native-missing\')">' +
+        '</span>';
+      var plain = '<span class="cover cover-plain" style="' + style + '">' +
+        '<span class="initials">' + esc(initials(name)) + '</span>' +
+        (src ? '<img src="' + esc(src) + '" alt="' + esc(name) + '" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
+        '</span>';
+      var fallback = coverCaseMarkup(rec, src, false, 'case-fallback');
+      return '<div class="' + stageClass + ' has-native">' + native + plain + fallback + '</div>';
+    }
+    return '<div class="' + stageClass + '">' + coverCaseMarkup(rec, src, thumbOnly, '') + '</div>';
   }
   function coverHTML(rec, opts) {
     opts = opts || {};
-    var src = rec.cover || rec.gameIconUrl || '';
+    var src = coverSource(rec);
     var cls = opts.cls ? ' ' + opts.cls : '';
     var name = displayName(rec);
     var overlays = '';

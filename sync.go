@@ -180,6 +180,57 @@ func (m *syncManager) fetchAvatar(baseURL, token string) ([]byte, error) {
 	return b, nil
 }
 
+// fetchCaseFront 读取 PxPal 的服务端卡盒渲染图（需要登录 token）。
+// 只接受图片响应；图片大小有上限，避免异常响应占满内存或磁盘。
+func (m *syncManager) fetchCaseFront(baseURL, path, token string) ([]byte, error) {
+	if !validCaseFrontPath(path) {
+		return nil, verr("卡盒图路径无效")
+	}
+	u, err := url.Parse(strings.TrimRight(baseURL, "/") + path)
+	if err != nil || u.Host == "" {
+		return nil, verr("PxPal 地址格式不正确")
+	}
+	q := u.Query()
+	q.Set("size", "detail")
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Accept", "image/png,image/webp,image/*;q=0.8")
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		m.clearAuth()
+		return nil, verr("PxPal 登录已失效")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, verr("PxPal 卡盒图返回 HTTP %d", resp.StatusCode)
+	}
+	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
+	if !strings.HasPrefix(ct, "image/") {
+		return nil, verr("PxPal 卡盒图响应不是图片")
+	}
+	const maxCaseFrontBytes = 8 << 20
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxCaseFrontBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxCaseFrontBytes {
+		return nil, verr("PxPal 卡盒图过大")
+	}
+	if len(b) == 0 {
+		return nil, verr("PxPal 卡盒图为空")
+	}
+	return b, nil
+}
+
 func remoteErrMessage(status int, body []byte) string {
 	var j struct {
 		Error string `json:"error"`

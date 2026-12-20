@@ -2,6 +2,16 @@
 
 本项目的版本号遵循语义化版本：新功能增加次版本号，兼容性修复增加修订号。每次更新前同步修改 `VERSION`、`main.go` 的 `appVersion`、`app.manifest`（含重新生成 `rsrc_windows_amd64.syso`）、本文件、README 中的版本号，并重新生成 `dist/` 下的 Windows 发布包。
 
+## v1.4.8 - 2026-12-20
+
+### 修复
+- 封面渲染与 PxPal 对齐：优先使用记录里的 `coverUrl`（可能已带平台横幅的本地化封面），其次 `gameIconUrl`；`coverIncludesPlatformBanner=true` 时不再重复叠加 CSS 横幅，避免封面被额外缩放 / 裁切。
+- 关联 PxPal 的记录改由本机服务代理并缓存 PxPal 的 `case-front` 卡盒渲染图，塑料盒、铁盒、纸盒及平台横幅与 PxPal 显示一致；没有缓存或尚未登录时按 PxPal 前端规则回退渲染。
+- 按 `coverPackaging`、`coverAspectRatio` 和 `caseFront` 尺寸渲染卡盒，补齐铁盒 / 纸盒样式；编辑本地记录时保留封面元数据；导出不携带本机 `case-front` 缓存路径。
+
+### 发布
+- 版本号升级到 `1.4.8`。
+
 ## v1.4.7 - 2026-12-20
 
 ### 调整

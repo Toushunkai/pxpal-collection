@@ -1870,6 +1870,14 @@ html[data-theme="dark"] .px-chips .soft-chip.lent { color: #fbbf24; }
 .cover.case-plastic.case-clear {
   background: linear-gradient(180deg, #ffffff75, #e2eaee59 6%, #c6d0d647 95%, #78828861), linear-gradient(90deg, rgb(255 255 255 / .36) 0%, transparent 5%, transparent 93%, rgb(255 255 255 / .34) 97%, rgb(0 0 0 / .2) 100%), color-mix(in srgb, var(--case-color, #c5ced1) 76%, transparent);
 }
+.cover.case-steelbook {
+  background: var(--case-color, #45474a);
+  box-shadow: 0 5px 14px #00000052, inset 0 1px 1px #ffffff59, inset 2px 0 2px #ffffff2e;
+}
+.cover.case-cardboard {
+  box-shadow: 0 4px 12px #00000042, 0 1px 2px #0003;
+}
+.cover.case-cardboard:after { border-color: #ffffff1f; }
 .case-insert {
   position: relative;
   flex: 1;
@@ -1898,6 +1906,8 @@ html[data-theme="dark"] .px-chips .soft-chip.lent { color: #fbbf24; }
   border-radius: inherit;
   border: 1px solid rgb(255 255 255 / .22);
 }
+.cover.case-embedded-banner .banner { height: 9.5%; }
+.cover.case-embedded-banner .banner .plogo { max-width: 50%; max-height: 62%; }
 .cover .banner {
   position: relative;
   height: 12%;
@@ -1919,6 +1929,31 @@ html[data-theme="dark"] .px-chips .soft-chip.lent { color: #fbbf24; }
 .cover .art { flex: 1; display: grid; place-items: center; position: relative; min-height: 0; }
 .cover .art img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .cover .initials { color: #fff; font-size: clamp(14px, 2vw, 30px); font-weight: 750; }
+
+/* PxPal 的卡盒渲染图（case-front）及其回退 / 仅封面显示 */
+.cover-native,
+.hero .cover-native {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / .22));
+  transform: none;
+}
+.cover-native:after { display: none; }
+.cover-native .case-front { display: block; width: 100%; height: 100%; }
+.cover.cover-plain {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: linear-gradient(150deg, #3a4a63 0%, rgba(10, 13, 20, .9) 100%);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .2);
+}
+.cover.cover-plain:after { display: none; }
+.cover.cover-plain img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.cover-stage.has-native .cover-plain { display: none; }
+.cover-stage.has-native .case-fallback { display: none; }
+.cover-stage.has-native.native-missing .cover-native { display: none; }
+.cover-stage.has-native.native-missing .case-fallback { display: flex; }
 
 /* ---------- AI 修改收藏 ---------- */
 .ai-config {
@@ -1965,20 +2000,27 @@ html[data-theme="dark"] .px-chips .soft-chip.lent { color: #fbbf24; }
 html[data-theme="dark"] .ai-search-warning { color: #fbbf24; }
 
 /* ---------- 光盘盒渲染开关：关闭后只显示封面图 ---------- */
-html[data-case-render="off"] .cover.case-plastic {
+html[data-case-render="off"] .cover.case-plastic,
+html[data-case-render="off"] .cover.case-steelbook,
+html[data-case-render="off"] .cover.case-cardboard {
   padding: 0;
   border-radius: 8px;
   background: transparent;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
 }
 html[data-case-render="off"] .cover.case-plastic.case-clear { background: transparent; }
-html[data-case-render="off"] .cover.case-plastic .case-insert {
+html[data-case-render="off"] .cover.case-plastic .case-insert,
+html[data-case-render="off"] .cover.case-steelbook .case-insert,
+html[data-case-render="off"] .cover.case-cardboard .case-insert {
   border-radius: inherit;
   background: transparent;
 }
-html[data-case-render="off"] .cover.case-plastic .case-insert:after,
+html[data-case-render="off"] .cover .case-insert:after,
 html[data-case-render="off"] .cover .banner,
 html[data-case-render="off"] .cover:after { display: none; }
+html[data-case-render="off"] .cover-stage.has-native .cover-native { display: none; }
+html[data-case-render="off"] .cover-stage.has-native .cover-plain { display: grid; }
+html[data-case-render="off"] .cover-stage.has-native.native-missing .case-fallback { display: none; }
 
 /* ---------- v1.4.0：设置界面 ---------- */
 .modal.settings {

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,48 +26,63 @@ type Record struct {
 	PxPalID string `json:"pxpalId,omitempty"`
 	// PxPalBaseURL 是对应 PxPal 服务的地址，用来避免把删除同步误用到另一个 PxPal 服务。
 	// 仅保存在本机数据文件，不会发送给 PxPal，也不会随导入 / 导出迁移。
-	PxPalBaseURL         string   `json:"pxpalBaseUrl,omitempty"`
-	GameID               string   `json:"gameId"`
-	GameName             string   `json:"gameName"`
-	GameIconURL          string   `json:"gameIconUrl,omitempty"`
-	CustomName           string   `json:"customName,omitempty"`
-	Platform             string   `json:"platform"`
-	GameEdition          string   `json:"gameEdition,omitempty"`
-	OwnershipType        string   `json:"ownershipType,omitempty"`
-	AcquisitionState     string   `json:"acquisitionState,omitempty"`
-	Completeness         string   `json:"completeness,omitempty"`
-	Region               string   `json:"region,omitempty"`
-	DiscCondition        string   `json:"discCondition,omitempty"`
-	BoxCondition         string   `json:"boxCondition,omitempty"`
-	ManualCondition      string   `json:"manualCondition,omitempty"`
-	AcquisitionMethod    string   `json:"acquisitionMethod,omitempty"`
-	AcquisitionSource    string   `json:"acquisitionSource,omitempty"`
-	AcquisitionDate      string   `json:"acquisitionDate,omitempty"`
-	PriceCurrency        string   `json:"priceCurrency,omitempty"`
-	PurchasePrice        string   `json:"purchasePrice"`
-	LocalizedPrice       string   `json:"localizedPrice,omitempty"`
-	AdditionalCosts      string   `json:"additionalCosts,omitempty"`
-	IsSold               bool     `json:"isSold"`
-	SoldDate             string   `json:"soldDate,omitempty"`
-	SoldPrice            string   `json:"soldPrice,omitempty"`
-	SoldSelectedCurrency string   `json:"soldSelectedCurrency,omitempty"`
-	SoldLocalizedPrice   string   `json:"soldLocalizedPrice,omitempty"`
-	SoldTo               string   `json:"soldTo,omitempty"`
-	SoldNotes            string   `json:"soldNotes,omitempty"`
-	IsLentOut            bool     `json:"isLentOut"`
-	LentToName           string   `json:"lentToName,omitempty"`
-	LentDate             string   `json:"lentDate,omitempty"`
-	BonusItems           []string `json:"bonusItems"`
-	BonusNotes           string   `json:"bonusNotes,omitempty"`
-	CollectorNotes       string   `json:"collectorNotes,omitempty"`
-	AcquisitionNotes     string   `json:"acquisitionNotes,omitempty"`
-	LocationNotes        string   `json:"locationNotes,omitempty"`
+	PxPalBaseURL string `json:"pxpalBaseUrl,omitempty"`
+	GameID       string `json:"gameId"`
+	GameName     string `json:"gameName"`
+	GameIconURL  string `json:"gameIconUrl,omitempty"`
+	// CoverURL 是 PxPal 记录的主封面（可能是带平台横幅的本地化封面）。
+	// 渲染时优先使用它；为空时回退到 gameIconUrl。
+	CoverURL                    string   `json:"coverUrl,omitempty"`
+	ThumbCoverURL               string   `json:"thumbCoverUrl,omitempty"`
+	CoverIncludesPlatformBanner bool     `json:"coverIncludesPlatformBanner,omitempty"`
+	CoverPackaging              string   `json:"coverPackaging,omitempty"`
+	CoverAspectRatio            float64  `json:"coverAspectRatio,omitempty"`
+	CustomName                  string   `json:"customName,omitempty"`
+	Platform                    string   `json:"platform"`
+	GameEdition                 string   `json:"gameEdition,omitempty"`
+	OwnershipType               string   `json:"ownershipType,omitempty"`
+	AcquisitionState            string   `json:"acquisitionState,omitempty"`
+	Completeness                string   `json:"completeness,omitempty"`
+	Region                      string   `json:"region,omitempty"`
+	DiscCondition               string   `json:"discCondition,omitempty"`
+	BoxCondition                string   `json:"boxCondition,omitempty"`
+	ManualCondition             string   `json:"manualCondition,omitempty"`
+	AcquisitionMethod           string   `json:"acquisitionMethod,omitempty"`
+	AcquisitionSource           string   `json:"acquisitionSource,omitempty"`
+	AcquisitionDate             string   `json:"acquisitionDate,omitempty"`
+	PriceCurrency               string   `json:"priceCurrency,omitempty"`
+	PurchasePrice               string   `json:"purchasePrice"`
+	LocalizedPrice              string   `json:"localizedPrice,omitempty"`
+	AdditionalCosts             string   `json:"additionalCosts,omitempty"`
+	IsSold                      bool     `json:"isSold"`
+	SoldDate                    string   `json:"soldDate,omitempty"`
+	SoldPrice                   string   `json:"soldPrice,omitempty"`
+	SoldSelectedCurrency        string   `json:"soldSelectedCurrency,omitempty"`
+	SoldLocalizedPrice          string   `json:"soldLocalizedPrice,omitempty"`
+	SoldTo                      string   `json:"soldTo,omitempty"`
+	SoldNotes                   string   `json:"soldNotes,omitempty"`
+	IsLentOut                   bool     `json:"isLentOut"`
+	LentToName                  string   `json:"lentToName,omitempty"`
+	LentDate                    string   `json:"lentDate,omitempty"`
+	BonusItems                  []string `json:"bonusItems"`
+	BonusNotes                  string   `json:"bonusNotes,omitempty"`
+	CollectorNotes              string   `json:"collectorNotes,omitempty"`
+	AcquisitionNotes            string   `json:"acquisitionNotes,omitempty"`
+	LocationNotes               string   `json:"locationNotes,omitempty"`
+	// CaseFrontPath/Width/Height 保存 PxPal 的实体盘卡盒渲染图信息，仅在本机用于
+	// 代理和缓存卡盒图片；不会发送给 PxPal，也不随导出迁移。
+	CaseFrontPath   string `json:"caseFrontPath,omitempty"`
+	CaseFrontWidth  int    `json:"caseFrontWidth,omitempty"`
+	CaseFrontHeight int    `json:"caseFrontHeight,omitempty"`
 }
 
-// RecordView 在 Record 基础上附带展示用封面地址（优先使用内置缓存封面）。
+// RecordView 在 Record 基础上附带展示用封面地址与 PxPal 卡盒图代理地址。
 type RecordView struct {
 	Record
 	Cover string `json:"cover"`
+	// CaseFrontURL 是本机代理 PxPal 卡盒渲染图的地址；没有关联 PxPal 或 PxPal
+	// 没有提供 caseFront 时为空，前端会回退到 CSS 卡盒。
+	CaseFrontURL string `json:"caseFrontUrl,omitempty"`
 }
 
 const dataFileVersion = 3
@@ -260,6 +276,35 @@ func pickString(m map[string]any, keys ...string) string {
 	return ""
 }
 
+func pickFloat(m map[string]any, keys ...string) float64 {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch t := v.(type) {
+		case float64:
+			return t
+		case float32:
+			return float64(t)
+		case int:
+			return float64(t)
+		case int64:
+			return float64(t)
+		case json.Number:
+			if f, err := t.Float64(); err == nil {
+				return f
+			}
+		case string:
+			f, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+			if err == nil {
+				return f
+			}
+		}
+	}
+	return 0
+}
+
 func pickBool(m map[string]any, keys ...string) bool {
 	for _, k := range keys {
 		v, ok := m[k]
@@ -332,41 +377,62 @@ func normalizeFields(m map[string]any) (Record, error) {
 		return Record{}, verr("购买价格格式无效：%q", price)
 	}
 	rec := Record{
-		GameID:               pickString(m, "gameId"),
-		GameName:             name,
-		GameIconURL:          pickString(m, "gameIconUrl", "coverUrl", "iconUrl"),
-		CustomName:           pickString(m, "customName"),
-		Platform:             platform,
-		GameEdition:          pickString(m, "gameEdition"),
-		OwnershipType:        pickString(m, "ownershipType"),
-		AcquisitionState:     pickString(m, "acquisitionState"),
-		Completeness:         pickString(m, "completeness"),
-		Region:               pickString(m, "region"),
-		DiscCondition:        pickString(m, "discCondition"),
-		BoxCondition:         pickString(m, "boxCondition"),
-		ManualCondition:      pickString(m, "manualCondition"),
-		AcquisitionMethod:    pickString(m, "acquisitionMethod"),
-		AcquisitionSource:    pickString(m, "acquisitionSource"),
-		AcquisitionDate:      pickString(m, "acquisitionDate"),
-		PriceCurrency:        pickString(m, "priceCurrency", "selectedCurrency"),
-		PurchasePrice:        price,
-		LocalizedPrice:       pickString(m, "localizedPrice"),
-		AdditionalCosts:      pickString(m, "additionalCosts"),
-		IsSold:               pickBool(m, "isSold"),
-		SoldDate:             pickString(m, "soldDate"),
-		SoldPrice:            pickString(m, "soldPrice"),
-		SoldSelectedCurrency: pickString(m, "soldSelectedCurrency", "soldPriceCurrency"),
-		SoldLocalizedPrice:   pickString(m, "soldLocalizedPrice"),
-		SoldTo:               pickString(m, "soldTo"),
-		SoldNotes:            pickString(m, "soldNotes"),
-		IsLentOut:            pickBool(m, "isLentOut"),
-		LentToName:           pickString(m, "lentToName"),
-		LentDate:             pickString(m, "lentDate"),
-		BonusItems:           pickStringSlice(m, "bonusItems"),
-		BonusNotes:           pickString(m, "bonusNotes"),
-		CollectorNotes:       pickString(m, "collectorNotes"),
-		AcquisitionNotes:     pickString(m, "acquisitionNotes"),
-		LocationNotes:        pickString(m, "locationNotes"),
+		GameID:                      pickString(m, "gameId"),
+		GameName:                    name,
+		GameIconURL:                 pickString(m, "gameIconUrl", "coverUrl", "iconUrl"),
+		CoverURL:                    pickString(m, "coverUrl"),
+		ThumbCoverURL:               pickString(m, "thumbCoverUrl"),
+		CoverIncludesPlatformBanner: pickBool(m, "coverIncludesPlatformBanner"),
+		CoverPackaging:              strings.ToUpper(pickString(m, "coverPackaging")),
+		CoverAspectRatio:            pickFloat(m, "coverAspectRatio"),
+		CustomName:                  pickString(m, "customName"),
+		Platform:                    platform,
+		GameEdition:                 pickString(m, "gameEdition"),
+		OwnershipType:               pickString(m, "ownershipType"),
+		AcquisitionState:            pickString(m, "acquisitionState"),
+		Completeness:                pickString(m, "completeness"),
+		Region:                      pickString(m, "region"),
+		DiscCondition:               pickString(m, "discCondition"),
+		BoxCondition:                pickString(m, "boxCondition"),
+		ManualCondition:             pickString(m, "manualCondition"),
+		AcquisitionMethod:           pickString(m, "acquisitionMethod"),
+		AcquisitionSource:           pickString(m, "acquisitionSource"),
+		AcquisitionDate:             pickString(m, "acquisitionDate"),
+		PriceCurrency:               pickString(m, "priceCurrency", "selectedCurrency"),
+		PurchasePrice:               price,
+		LocalizedPrice:              pickString(m, "localizedPrice"),
+		AdditionalCosts:             pickString(m, "additionalCosts"),
+		IsSold:                      pickBool(m, "isSold"),
+		SoldDate:                    pickString(m, "soldDate"),
+		SoldPrice:                   pickString(m, "soldPrice"),
+		SoldSelectedCurrency:        pickString(m, "soldSelectedCurrency", "soldPriceCurrency"),
+		SoldLocalizedPrice:          pickString(m, "soldLocalizedPrice"),
+		SoldTo:                      pickString(m, "soldTo"),
+		SoldNotes:                   pickString(m, "soldNotes"),
+		IsLentOut:                   pickBool(m, "isLentOut"),
+		LentToName:                  pickString(m, "lentToName"),
+		LentDate:                    pickString(m, "lentDate"),
+		BonusItems:                  pickStringSlice(m, "bonusItems"),
+		BonusNotes:                  pickString(m, "bonusNotes"),
+		CollectorNotes:              pickString(m, "collectorNotes"),
+		AcquisitionNotes:            pickString(m, "acquisitionNotes"),
+		LocationNotes:               pickString(m, "locationNotes"),
+		CaseFrontPath:               pickString(m, "caseFrontPath"),
+		CaseFrontWidth:              int(pickFloat(m, "caseFrontWidth")),
+		CaseFrontHeight:             int(pickFloat(m, "caseFrontHeight")),
+	}
+	// PxPal 原始记录把卡盒图信息放在 caseFront 对象里；本软件数据文件则保存为
+	// 独立的 caseFrontPath / caseFrontWidth / caseFrontHeight 字段。
+	if cf, ok := m["caseFront"].(map[string]any); ok {
+		if p := pickString(cf, "path"); p != "" {
+			rec.CaseFrontPath = p
+		}
+		if w := int(pickFloat(cf, "width")); w > 0 {
+			rec.CaseFrontWidth = w
+		}
+		if h := int(pickFloat(cf, "height")); h > 0 {
+			rec.CaseFrontHeight = h
+		}
 	}
 	applyDefaults(&rec)
 	return rec, nil
@@ -738,6 +804,16 @@ func (s *Store) Update(id string, fields map[string]any) (Record, error) {
 	old := s.records[idx]
 	rec.PxPalID = old.PxPalID           // 编辑本地信息时保留与 PxPal 远端记录的对应关系
 	rec.PxPalBaseURL = old.PxPalBaseURL // 以及所属 PxPal 地址，供删除同步判断
+	// PxPal 的封面 / 卡盒信息不在本软件的表单里编辑，保存本地修改时必须保留，
+	// 否则再次打开记录会丢掉正确的主封面和打包方式。
+	rec.CoverURL = old.CoverURL
+	rec.ThumbCoverURL = old.ThumbCoverURL
+	rec.CoverIncludesPlatformBanner = old.CoverIncludesPlatformBanner
+	rec.CoverPackaging = old.CoverPackaging
+	rec.CoverAspectRatio = old.CoverAspectRatio
+	rec.CaseFrontPath = old.CaseFrontPath
+	rec.CaseFrontWidth = old.CaseFrontWidth
+	rec.CaseFrontHeight = old.CaseFrontHeight
 	s.records[idx] = rec
 	if err := s.saveLocked(); err != nil {
 		s.records[idx] = old
@@ -1027,6 +1103,11 @@ func (s *Store) ExportJSON() ([]byte, error) {
 		r.ID = ""           // 导出不含内部 id
 		r.PxPalID = ""      // 远端映射只保存在本机数据文件，不随导入导出迁移
 		r.PxPalBaseURL = "" // 所属 PxPal 地址同样只保存在本机
+		// 卡盒图路径属于当前 PxPal 服务，导入到另一台机器没有意义；封面元数据
+		// （coverUrl / 打包方式 / 平台横幅标记）会保留，用于继续正确渲染。
+		r.CaseFrontPath = ""
+		r.CaseFrontWidth = 0
+		r.CaseFrontHeight = 0
 		out.Records = append(out.Records, r)
 	}
 	var buf bytes.Buffer

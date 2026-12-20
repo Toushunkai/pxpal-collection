@@ -24,7 +24,7 @@ import (
 )
 
 const appID = "pxpal-collection"
-const appVersion = "1.4.7"
+const appVersion = "1.4.8"
 
 //go:embed web/* meta.json
 var assets embed.FS
@@ -260,10 +260,27 @@ func (a *App) view(rec Record) RecordView {
 	} else if fn, ok := a.covers[strings.TrimSpace(rec.GameID)]; ok {
 		cover = "/covers/" + url.PathEscape(fn)
 	}
-	if cover == "" && (strings.HasPrefix(rec.GameIconURL, "http://") || strings.HasPrefix(rec.GameIconURL, "https://")) {
-		cover = rec.GameIconURL
+	if cover == "" {
+		cover = preferredCoverURL(rec)
 	}
-	return RecordView{Record: rec, Cover: cover}
+	caseFront := ""
+	if rec.ID != "" {
+		if path, ok := caseFrontPathFor(rec); ok {
+			caseFront = "/api/casefront/" + url.PathEscape(rec.ID) + "?v=" + url.QueryEscape(caseFrontVersion(rec, path))
+		}
+	}
+	return RecordView{Record: rec, Cover: cover, CaseFrontURL: caseFront}
+}
+
+// preferredCoverURL 返回 PxPal 渲染时优先使用的主封面地址。
+func preferredCoverURL(rec Record) string {
+	for _, raw := range []string{rec.CoverURL, rec.GameIconURL, rec.ThumbCoverURL} {
+		u := strings.TrimSpace(raw)
+		if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+			return u
+		}
+	}
+	return ""
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -394,6 +411,8 @@ func (a *App) handler() http.Handler {
 			a.serveWeb(w, r, "web/app.js", "text/javascript; charset=utf-8")
 		case strings.HasPrefix(p, "/covers/"):
 			a.handleCover(w, r)
+		case strings.HasPrefix(p, "/api/casefront/"):
+			a.handleCaseFront(w, r)
 		case p == "/api/ping":
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "app": appID, "version": appVersion})
 		case p == "/api/meta":

@@ -1,13 +1,13 @@
-# PxPal 收藏 · Windows 本地游戏盘管理（v1.4.7）
+# PxPal 收藏 · Windows 本地游戏盘管理（v1.4.8）
 
 一个 **单文件 Windows 小程序**：双击即可运行，无需安装 Node / Go / Python 等任何运行环境。
 界面在程序自己的窗口（内嵌 WebView2）中打开，支持导入 / 导出游戏盘数据、与 PxPal **双向同步**（拉取 / 推送，新增 / 修改 / 删除均先预览再确认），并可配置大模型按自然语言需求修改收藏。
 
-- **版本**：1.4.7
+- **版本**：1.4.8
 - **更新记录**：见仓库根目录 `CHANGELOG.md` 与 GitHub Release 说明
 - **程序**：`PxPalCollection.exe`（约 8.9MB，Windows 10/11 x64）
 - **默认数据**：首次启动为空收藏（0 条），不内置任何历史收藏记录；可通过「从 PxPal 同步」拉取，或导入 JSON / 手动添加
-- **封面**：**不内置任何游戏封面图片**（源码与发布版均不包含）；显示时按 PxPal 前端 cover 组件规则渲染：用记录里的 `gameIconUrl`（需联网）作为封面图，外面套上对应平台的卡盒（塑料盒/透明盒、边框厚度、圆角、平台横幅布局与配色），未填写或加载失败时显示渐变色首字母封面；程序只内置少量平台标识小图。侧栏底部工具区的卡盒图标按钮可关闭卡盒渲染（「设置 → 外观」中也可切换），关闭后只显示封面图
+- **封面**：**不内置任何游戏封面图片**（源码与发布版均不包含）；关联 PxPal 的记录会通过本机服务代理并缓存 PxPal 的卡盒渲染图（`case-front`），显示与 PxPal 相同的塑料盒 / 铁盒 / 纸盒；缓存不可用时按 PxPal 前端 cover 组件规则回退渲染。主封面优先使用记录里的 `coverUrl`（可能已带平台横幅），其次 `gameIconUrl`，避免重复叠加横幅造成裁切 / 缩放；未填写或加载失败时显示渐变色首字母封面。程序只内置少量平台标识小图。侧栏底部工具区的卡盒图标按钮可关闭卡盒渲染（「设置 → 外观」中也可切换），关闭后只显示封面图
 - **程序包内容**：`PxPalCollection.exe`、`README.md` 与 `docs/screenshots/` 预览图
 - **界面布局**：参照 PxPal 的「左侧导航 + 右侧玻璃主面板」；窄窗口侧栏变为抽屉，网格变为 4 列
 
@@ -72,7 +72,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | 整体布局 | 参照 PxPal：左侧 **264px 玻璃侧栏**（PSN 用户头像 + 欢迎区、收藏状态导航、2 列平台磁贴、底部常用按钮（设置 / 同步 / AI / 光盘盒，左对齐）、本地数据状态），右侧 **玻璃主面板**（顶部工具栏：侧栏开关 / 搜索 / 网格·列表切换 / 排序 / 圆形添加按钮；下方「实体收藏」标题与「显示 X / Y 张 · 平台数 / 总成本」汇总，再下方封面网格）。窗口宽度 ≤900px 时侧栏收起为左侧抽屉，主面板占满窗口 |
-| 收藏浏览 | PxPal 风格卡盒封面：不内置游戏封面图片，按记录的 `gameIconUrl` 在线加载（需联网），按 PxPal 前端 cover 组件规则渲染卡盒与平台横幅（`case-plastic` + `banner` + `art`；PS5 / PS4 为蓝/白色卡盒，Switch 为透明盒 + 左上角红色标识，Switch 2 为红色卡盒 + 居中横幅；各平台卡盒尺寸、边框、圆角和横幅布局均按 PxPal）；未填写或加载失败显示渐变色首字母封面；网格/列表均为透明卡片条目，**所有平台封面盒子等高对齐**（142:191 比例，PS5 等宽封面更宽、Switch 等窄封面更窄，高度一致），水平居中；桌面 1440px 下 7 列、卡片宽约 143px；网格下方显示「游戏名 / 平台 · 地区 / 在架·已售出·已外借」；列表行额外显示「版本 · 完整度 · 购入日期」与状态、成本 |
+| 收藏浏览 | PxPal 风格卡盒封面：不内置游戏封面图片，关联 PxPal 的记录由本机服务代理并缓存 PxPal 的 `case-front` 卡盒渲染图（显示与 PxPal 相同的卡盒、打包方式与封面）；没有缓存时按 PxPal 前端 cover 组件规则回退渲染。主封面优先使用记录的 `coverUrl`，其次 `gameIconUrl`；`coverIncludesPlatformBanner=true` 时不再重复叠加 CSS 平台横幅，`coverPackaging` 为 `STEELBOOK` / `CARDBOARD_BOX` 时按对应打包方式渲染，并按 `coverAspectRatio` / `caseFront` 尺寸保持原始比例，避免封面被裁切或缩放；未填写或加载失败显示渐变色首字母封面；网格/列表均为透明卡片条目，**所有平台封面盒子等高对齐**（142:191 比例，PS5 等宽封面更宽、Switch 等窄封面更窄，高度一致），水平居中；桌面 1440px 下 7 列、卡片宽约 143px；网格下方显示「游戏名 / 平台 · 地区 / 在架·已售出·已外借」；列表行额外显示「版本 · 完整度 · 购入日期」与状态、成本 |
 | 光盘盒渲染开关 | 侧栏底部工具区的圆形图标按钮（与设置 / 同步 / AI 同排，默认开启；也可在「设置 → 外观」中切换）：开启时显示卡盒图标和 PxPal 风格卡盒，关闭时显示封面图图标并**只显示封面图**，隐藏塑料盒 / 透明盒、平台横幅、盒体边框和反光；网格、列表、详情、同步预览、搜索 / 已选封面同步切换；没有封面图的记录仍显示渐变色首字母占位；按钮悬停提示当前状态，开关状态保存在浏览器本地存储，刷新 / 重启后保持 |
 | 搜索 / 筛选 / 排序 | 顶部工具栏搜索（游戏名、平台、游戏 ID）；侧栏「全部实体盘 / 在架 / 已售出 / 已外借」状态筛选；平台磁贴筛选（再次点击取消）；**默认按购入日期新 → 旧排序**（未填写购入日期的排最后；新添加的游戏购入日期默认当天，会按当天位置排列，不再固定追加到末尾）；另可按名称、价格排序 |
 | 游戏盘详情 | PxPal 风格**右侧检查器面板**（376px，点击卡片滑出，收藏网格同时缩窄；窄屏为全屏面板）：顶部返回 / 详情 / 编辑 / 更多（删除）；内容为居中封面、居中标题、版本·平台·地区·状态 chips、三格统计卡（总成本 / 成色 / 完整度），以及单列圆角卡片分组「购入信息 / 成色（三列成色条）/ 外借信息 / 售出信息 / 外置特典 / 存放位置 / 收藏备注 / 获取备注」（有内容才显示对应分组） |
@@ -261,7 +261,7 @@
 其它说明：
 
 - 不想搜索 / 离线 / 游戏库不可达时，可点搜索弹窗底部 **「不搜索，手动填写」** 作为兜底，直接打开本地表单。
-- 封面不内置于程序，通过记录里的 `gameIconUrl` 加载（需联网）；加载失败或未填写时显示渐变色首字母封面，数据不受影响。
+- 封面不内置于程序，优先通过记录里的 `coverUrl`（其次 `gameIconUrl`）加载（需联网）；关联 PxPal 时还会使用 `case-front` 卡盒图；加载失败或未填写时显示渐变色首字母封面，数据不受影响。
 - 直连 IGDB 只需要 Twitch 凭据，不依赖 PxPal 服务在线；PxPal 游戏库仍需 PxPal 地址和 PIN。
 
 ## 配置文件与数据文件
@@ -278,8 +278,9 @@
   - 文件缺失、损坏或窗口尺寸非法时回退默认值；旧版 `pxpal-window.json` 和 localStorage 中旧的 PxPal / IGDB 设置会自动迁移。配置文件仅保存在本机（Unix 权限 0600），其中包含 IGDB Client Secret 和 AI API Key，请不要外传。
 - **`backups\pre-import-*.json`**：导入、从 PxPal 拉取或 AI 批量修改前的自动备份（把备份文件当普通 JSON 导入即可还原），最多保留 20 份。
 - **`avatar.png`**：从 PxPal `/api/avatar` 同步过来的 PSN 用户头像；不存在时界面显示应用图标兜底。
+- **`pxpal-casefront-cache\`**：本机缓存的 PxPal `case-front` 卡盒渲染图（文件名由 PxPal 地址、卡盒路径和封面元数据计算，缓存文件不嵌入程序、不随导出迁移，可随时删除，之后会重新向 PxPal 获取）。
 - **WebView2 缓存**：位于 `%LocalAppData%\PxPalCollection\webview2`；旧版本若在 `%AppData%\PxPalCollection\webview2` 有缓存，启动时会尝试一次性整体迁移，保留主题、视图等本地设置。
-- 导出的 JSON 不含封面图片。**源码与发布版 exe / zip 均不内置封面图片**；封面通过记录里的 `gameIconUrl` 加载（需联网），未填写或加载失败时显示渐变色首字母封面。
+- 导出的 JSON 不含封面图片，也不含本机 `case-front` 缓存路径。**源码与发布版 exe / zip 均不内置封面图片**；封面通过记录里的 `coverUrl` / `gameIconUrl` 加载（需联网），关联 PxPal 时优先由本机代理缓存 `case-front`；未填写或加载失败时显示渐变色首字母封面。
 
 ## 命令行参数（可选）
 
@@ -297,7 +298,7 @@
 
 - 单文件 exe：**Go** 编写，`CGO_ENABLED=0` 静态编译，Windows **GUI 子系统**（无控制台窗口）；通过 `github.com/jchv/go-webview2` 创建内嵌 WebView2 的原生程序窗口显示本地页面（WebView2Loader.dll 已内嵌进 exe，运行时只需系统装有 WebView2 Runtime）
 - 资源通过 `go:embed` 进 exe：前端 HTML/CSS/JS、平台标识小图、PxPal meta（可选项/中文标签）；**不嵌入任何收藏记录和游戏封面图片**
-- 封面：不内置游戏封面图片，直接使用记录的 `gameIconUrl`（需联网）；按 PxPal 的 cover 组件规则渲染（塑料盒/透明盒、边框厚度、圆角、横幅布局与平台配色；平台尺寸按 PxPal 的 135:170 / 105:170 等比例，放入 142:191 等高盒子），封面图本身居中裁切；加载失败或未填写时显示深色渐变首字母封面
+- 封面：不内置游戏封面图片，主封面优先使用记录的 `coverUrl`，其次 `gameIconUrl`（均需联网）；关联 PxPal 时由本机服务代理并缓存 PxPal 的 `case-front` 卡盒渲染图。缓存不可用时按 PxPal 的 cover 组件规则回退（塑料盒 / 透明盒 / 铁盒 / 纸盒、边框厚度、圆角、横幅布局与平台配色；带平台横幅的封面不再重复叠加横幅；按 `coverAspectRatio` / `caseFront` 尺寸保持比例）；加载失败或未填写时显示深色渐变首字母封面
 - 平台标识：程序只内置平台小图标（PS5 / PS4 / Switch / Switch 2 / Xbox 等，共约 50KB）用于卡盒横幅；不包含任何游戏封面图
 - 程序窗口关闭后自动结束本地服务；界面不提供退出按钮，退出请直接关闭程序窗口（`--browser` 模式用任务管理器结束进程）；`/api/quit` 本地接口保留仅作调试
 - 本地 HTTP 服务只监听 `127.0.0.1`；前端为原生 HTML/CSS/JS（无第三方库 / 无 CDN）
@@ -310,7 +311,9 @@ pxpal-collection/
 ├── main.go              # 启动、端口选择、窗口/浏览器打开、HTTP 路由与 API
 ├── store.go             # 数据模型、校验、持久化、导入/导出、备份
 ├── store_startup_test.go # 数据文件启动加载 / 不重写 / ID 保持 / 旧格式升级测试
-├── sync.go              # 与 PxPal 双向同步（登录/拉取/推送新增、修改、删除/远端 id 匹配/头像请求）
+├── sync.go              # 与 PxPal 双向同步（登录/拉取/推送新增、修改、删除/远端 id 匹配/头像与卡盒图请求）
+├── casefront.go         # PxPal case-front 卡盒图的本机代理与缓存
+├── cover_test.go        # 封面优先级、卡盒图缓存、鉴权与编辑保留测试
 ├── ai.go                # 调用 OpenAI 兼容大模型、校验 AI 修改方案、批量应用修改
 ├── ai_test.go           # AI 配置 / 解析 / 校验 / 模拟模型端到端测试
 ├── ai_config_status_test.go # 模型配置状态与 API Key 必需性测试
@@ -346,14 +349,14 @@ go mod download
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../PxPalCollection.exe .
 ```
 
-> 源码与发布版均不内置游戏封面图片；封面从记录的 `gameIconUrl` 加载（需联网），再叠加 PxPal 风格平台卡盒与横幅；未填写或加载失败时显示渐变色首字母封面。
+> 源码与发布版均不内置游戏封面图片；封面优先从记录的 `coverUrl` 加载，其次 `gameIconUrl`（需联网）；关联 PxPal 时由本机代理缓存 `case-front` 卡盒图，缓存不可用时再按 PxPal 风格叠加平台卡盒与横幅；未填写或加载失败时显示渐变色首字母封面。
 
 本地接口一览（仅供调试）：`GET /api/ping`、`GET /api/records`、`POST /api/records`、
 `PUT /api/records/{id}`、`DELETE /api/records/{id}`、`POST /api/import`、
 `GET /api/export?format=json`、`POST /api/sync/preview`、`POST /api/sync/apply`、
 `POST /api/sync/pull/preview`、`POST /api/sync/pull/apply`、`POST /api/remote/login`、
 `GET /api/remote/search`、`POST /api/igdb/search`、`POST /api/igdb/test`、
-`GET/POST /api/igdb/config`、`GET/POST /api/pxpal/config`、`GET /api/avatar`、`GET /api/about`、`POST /api/quit`。
+`GET/POST /api/igdb/config`、`GET/POST /api/pxpal/config`、`GET /api/avatar`、`GET /api/casefront/{本地记录ID}`、`GET /api/about`、`POST /api/quit`。
 
 ## 版本与发布
 
@@ -361,7 +364,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 每次更新前：提升版本号 → 更新 `VERSION` / `appVersion` / README → 在 `CHANGELOG.md` 增加对应 `## vX.Y.Z - 日期` 段落 → 把 `app.manifest` 的 `assemblyIdentity` 改为 `X.Y.Z.0` 并重新生成 `rsrc_windows_amd64.syso` → 重新编译并生成 `dist/PxPalCollection-vX.Y.Z-win64.zip`。
 - 提交并推送后，`.github/workflows/release.yml` 会读取 `VERSION`，从 `CHANGELOG.md` 提取对应版本段落作为 Release 说明，并创建 / 更新 GitHub Release 附件。
 
-## 已验证项（v1.4.7）
+## 已验证项（v1.4.8）
 
 - Go 单元测试 / `go vet` 全部通过：AI 配置读写 / API Key 不泄露 / 模拟模型端到端预览与应用、AI 修改范围与字段校验、备份与过期检查；新增 / 修改 / 删除计划、逐字段修改清单（含日期与选项标签）、远端 id 匹配、更新接口回退、推送请求体、拉取计划、IGDB 平台映射与封面地址、统一配置文件读写 / 迁移 / 损坏回退。
 - 本地模拟 PxPal 服务的双向同步测试：空本地拉取、再次拉取无增量、修改本地价格后推送预览「修改 1 条」、应用时调用更新接口并回写远端 id、导入导出不携带远端 id。
@@ -376,7 +379,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=wi
 - 本币价格同步回归测试：模拟 PxPal 返回 `priceCurrency=CNY、localizedPrice=230` 时，拉取预览不再把「本币价格 未填写 → 230」列为修改；外币记录仍正常比较/同步。真实 PxPal 的 106 条 CNY 记录均确认 `localizedPrice` 等于 `purchasePrice`，现在会被忽略/清空；用真实数据拉取预览时，匹配记录更新数为 0，不再出现本币价格假修改。
 - 本地模拟联网搜索测试：模型先判断需要联网并生成搜索词 → SearXNG 返回资料 → 最终预览引用搜索结果把发售日期补到购入日期 → 预览显示搜索词 / 来源 / 字段变化 → 应用成功。
 - 真实 PxPal 验证：临时新增 1 条测试记录后，用本软件预览显示「修改 1 条」，应用后通过 `PATCH /api/disks/{id}` 成功更新原记录（价格由 1 改为 999）；测试记录已删除，PxPal 恢复 106 条。
-- 封面渲染：对照 PxPal 当前 `/api/disks` 的真实 `case-front` 参考图（PS5 / PS4 / Switch / Switch 2）核对了卡盒比例、边框、横幅和裁切；并用 Playwright 截图检查了本软件的深色 / 浅色网格渲染。
+- 封面渲染：对照 PxPal 当前 `/api/disks` 的真实 `case-front` 参考图（PS5 / PS4 / Switch / Switch 2）核对卡盒比例、边框、横幅和裁切；关联 PxPal 时改用卡盒图代理 / 缓存，避免重复横幅和封面缩放裁切；`cover_test.go` 验证 `coverUrl` 优先级、带鉴权的 `case-front` 下载与缓存、清除登录态后仍可离线显示缓存、无缓存 / 无登录时回退，以及编辑记录后保留封面元数据；并用无头 Chrome 截图核对网格、详情、关闭卡盒渲染与缓存失效后的 CSS 回退。
 - 添加游戏盘：先搜索游戏库再选封面，选中后自动带入名称 / 游戏 ID / 封面 / 平台并保存；直连 IGDB 与通过 PxPal 两种方式可切换；直连 IGDB 的代理测试、空查询提示、配置回填正常。
 - 界面：PxPal 风格侧栏 / 主面板、状态与平台筛选、7 列网格（窄屏 4 列）、列表视图、右侧详情检查器（返回 / 编辑 / 删除 / Esc）、同步弹窗与搜索弹窗、空状态、深色主题、PSN 头像同步均验证通过；侧栏底部只保留设置 / 同步 / AI / 光盘盒四个按钮，且整体左对齐；无 console 报错、无失败请求。
 - 配置与窗口：窗口大小与 IGDB 设置写入同一 `pxpal-config.json` 且互不覆盖；旧 `pxpal-window.json` 与旧 localStorage 设置可迁移；窗口尺寸逻辑有单元测试。
